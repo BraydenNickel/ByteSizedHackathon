@@ -17,6 +17,8 @@ export const PALETTE = {
   g: "#8a94a6", // grey wall
   G: "#5c6578", // dark grey
   y: "#ffd86b", // lit window
+  Y: "#fff6c8", // bright lamp
+  W: "#d6e4f5", // cloud shade
   d: "#5a3a22", // door
   n: "#c86bff", // neon
   N: "#3a1f4d", // dark purple
@@ -29,7 +31,7 @@ export const PALETTE = {
 }
 
 export const HAIR_BY_STAGE = {
-  young: { h: "#e0a458" },
-  adult: { h: "#6b3e26" },
-  elder: { h: "#d8d8e0", c: "#9b7fd1" },
+  young: { h: "#e0a458", c: "#f25f5c", r: "#3a7bd5" },
+  adult: { h: "#6b3e26", c: "#4fa3e0" },
+  elder: { h: "#d8d8e0", c: "#9b7fd1", d: "#8a5a32" },
 }

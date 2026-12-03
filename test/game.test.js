@@ -2,7 +2,7 @@ import { createGame } from "@inglorious/engine/test.js"
 import { beforeEach, describe, test } from "vitest"
 
 import { createConfig } from "@/game.js"
-import { REBORN_SECONDS, TURN_PAUSE } from "@/entities/game-flow.js"
+import { DEAD_CLICK_DELAY, REBORN_SECONDS, TURN_PAUSE } from "@/entities/game-flow.js"
 import { START, YEARS_PER_TURN } from "@/logic/life.js"
 
 const CLICK = [480, 0, 300]
@@ -51,7 +51,7 @@ describe("reincarnation loop", () => {
     game.advance(TURN_PAUSE + 0.2)
     game.check(game.entity("game").state === "dead", "the life ends")
 
-    game.advance(1.1)
+    game.advance(DEAD_CLICK_DELAY + 0.1)
     game.notify("mouseClick", CLICK).step()
     game.advance(REBORN_SECONDS + 0.2)
 
