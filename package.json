@@ -1,0 +1,25 @@
+{
+  "name": "reincarnation-life-sim",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "A gamified life sim roguelike: reincarnate and remember what you learned.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@inglorious/engine": "^24.11.0",
+    "@inglorious/renderer-2d": "^22.3.0",
+    "@inglorious/store": "^12.9.6",
+    "@inglorious/utils": "^5.10.0"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
