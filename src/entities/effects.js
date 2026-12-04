@@ -56,6 +56,23 @@ export const Effects = {
     }
   },
 
+  // A new stage of life: a rising ring of sparkles and a toast.
+  ageStage(entity, { label, age }, api) {
+    const [x] = api.getEntity("person").position
+    for (const tint of [COLORS.memory, "#5ce1e6", "#ffffff"]) {
+      emitBurst(api, {
+        into: "sparks",
+        count: 16,
+        position: [x, 0, GROUND_Z + 40],
+        spread: [36, 0, 40],
+        acceleration: [[-140, 0, 120], [140, 0, 360]],
+        lifetime: [0.6, 1.2],
+        tint,
+      })
+    }
+    api.notify("toast", { text: `~ ${label} · age ${age} ~`, color: "#5ce1e6" })
+  },
+
   personDie(entity, _, api) {
     const [x] = api.getEntity("person").position
     emitBurst(api, {

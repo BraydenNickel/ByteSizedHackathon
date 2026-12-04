@@ -11,6 +11,7 @@ const head = (hair, eyes = "..sesses..", mouth = "...smms...") => [...hair, "..h
 
 const YOUNG_HAIR = ["..rrrrr...", ".rrrrrrrr."] // backwards cap
 const ADULT_HAIR = ["...hhhh...", "..hhhhhh.."]
+const MIDLIFE_HAIR = ["....hh....", "..hh..hh.."] // receding
 const ELDER_HAIR = ["..........", "..h.hh.h.."]
 
 const EYES_OPEN = "..sesses.."
@@ -73,6 +74,7 @@ function makeStage({ hair, eyes = EYES_OPEN, body, armsUp = body, legs }) {
 
 export const PERSON_YOUNG = makeStage({ hair: YOUNG_HAIR, body: YOUNG_BODY, armsUp: ARMS_UP_YOUNG, legs: SHORT_LEGS })
 export const PERSON_ADULT = makeStage({ hair: ADULT_HAIR, body: ADULT_BODY, armsUp: ARMS_UP_ADULT, legs: LEGS })
+export const PERSON_MIDLIFE = makeStage({ hair: MIDLIFE_HAIR, eyes: GLASSES, body: ADULT_BODY, armsUp: ARMS_UP_ADULT, legs: LEGS })
 export const PERSON_ELDER = makeStage({ hair: ELDER_HAIR, eyes: GLASSES, body: ELDER_BODY, legs: ELDER_LEGS })
 
 // Kept for anything still referencing the old single sprite.

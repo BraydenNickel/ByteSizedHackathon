@@ -1,12 +1,12 @@
 // The living scene: sky (the sun tracks your age), buildings, the person, and the soul.
-import { HAIR_BY_STAGE } from "@/sprites/palette.js"
+import { ageLook, stageForAge } from "@/sprites/aging.js"
 import { renderPixelSprite } from "@/sprites/render-pixel-sprite.js"
 import { GROUND_Z, PANEL_TOP_Z, PLACE_X, STAGE_X, WIDTH } from "@/layout.js"
 
 import { asciiRule, text } from "./draw.js"
 import { shotVisibility } from "./scene.js"
 
-const WALK_SPEED = 260
+const GROW_SECONDS = 0.7 // the "pop" when the person reaches a new stage of life
 const ENTER_FROM = 110 // each new shot, the person walks in from this far off-centre
 const HAPPY_SECONDS = 0.9
 
@@ -51,15 +51,27 @@ export function lifeStage(age) {
 }
 
 export const Person = {
-  update(entity, dt) {
-    entity.animTime += dt
+  update(entity, dt, api) {
+    const age = api.getEntity("game").life?.age ?? 18
+    const look = ageLook(age)
+    entity.animTime += dt * look.animRate
     if (entity.happyTimer > 0) entity.happyTimer -= dt
+    if (entity.growTimer > 0) entity.growTimer -= dt
+
+    // Crossing into a new stage of life gets its own moment.
+    if (entity.stage && entity.stage !== look.stage && !entity.dead) {
+      entity.growTimer = GROW_SECONDS
+      entity.happyTimer = GROW_SECONDS
+      entity.pose = "happy"
+      api.notify("ageStage", { stage: look.stage, label: stageForAge(age).label, age })
+    }
+    entity.stage = look.stage
     if (entity.dead) return
 
     const [x] = entity.position
     const dx = entity.targetX - x
     if (Math.abs(dx) > 2) {
-      const step = Math.sign(dx) * Math.min(Math.abs(dx), WALK_SPEED * dt)
+      const step = Math.sign(dx) * Math.min(Math.abs(dx), look.walkSpeed * dt)
       entity.position = [x + step, 0, GROUND_Z]
       entity.flip = dx < 0
       entity.pose = "walk"
@@ -74,6 +86,8 @@ export const Person = {
   },
 
   lifeStart(entity) {
+    entity.stage = null // a new life starts young without a "new stage" moment
+    entity.growTimer = 0
     entity.position = [STAGE_X, 0, GROUND_Z]
     entity.targetX = STAGE_X
     entity.dead = false
@@ -116,16 +130,24 @@ export const Person = {
   render(entity, ctx, api) {
     const game = api.getEntity("game")
     if (entity.hidden || game.state === "title") return
-    const stage = lifeStage(game.life?.age ?? 18)
+    const look = ageLook(game.life?.age ?? 18)
+    const visible = shotVisibility(api.getEntity("scene"))
+    // growth pop: overshoot then settle when a new stage begins
+    const t = entity.growTimer > 0 ? 1 - entity.growTimer / GROW_SECONDS : 1
+    const pop = 1 + Math.sin(t * Math.PI) * 0.18
     // soft shadow
-    ctx.fillStyle = `rgba(0,0,0,${0.35 * shotVisibility(api.getEntity("scene"))})`
+    ctx.fillStyle = `rgba(0,0,0,${0.35 * visible})`
     ctx.beginPath()
-    ctx.ellipse(0, -2, 26, 6, 0, 0, Math.PI * 2)
+    ctx.ellipse(0, -2, 5 * look.scale, 1.2 * look.scale, 0, 0, Math.PI * 2)
     ctx.fill()
+    ctx.save()
+    // old age: lean forward, in the direction they face (pivot at the feet)
+    ctx.rotate((entity.flip ? -1 : 1) * look.lean)
     renderPixelSprite(
-      { ...entity, sprite: `person-${stage}`, scale: stage === "young" ? 5 : 5.5, colors: HAIR_BY_STAGE[stage], opacity: (entity.dead ? 0.5 : 1) * shotVisibility(api.getEntity("scene")) },
+      { ...entity, sprite: look.sprite, scale: look.scale * pop, colors: look.colors, opacity: (entity.dead ? 0.5 : 1) * visible },
       ctx,
     )
+    ctx.restore()
   },
 }
 
