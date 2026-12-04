@@ -3,6 +3,7 @@ import { AGE_BANDS, CARDS } from "../data/cards.js"
 import { BACKGROUNDS, TUNING } from "../data/tuning.js"
 import { DEV_LOG_CONFIG } from "../data/dev-logging.js"
 import { DEFAULT_SKILL } from "../data/skills.js"
+import { scaleConnectionGains } from "./connections.js"
 import { adjustSkills, skillFor } from "./skills.js"
 import { log, setLogContext } from "./logger.js"
 
@@ -12,7 +13,7 @@ export const HAND_SIZE = TUNING.handSize
 export const PICKS_PER_TURN = TUNING.picksPerTurn
 export const OLD_AGE = TUNING.oldAge
 export const MAX_AGE = TUNING.maxAge
-const STATS = ["health", "money", "happiness", "skill"]
+const STATS = ["health", "money", "happiness", "skill", "connections"]
 const FLAGS = ["partner", "kids", "career", "criminalRecord", "inDebt", "grandkids"]
 
 export function createLife(lifeNumber, rng = Math.random, save = null) {
@@ -21,10 +22,10 @@ export function createLife(lifeNumber, rng = Math.random, save = null) {
     lifeNumber, ...START, age: START.age,
     hand: [], picked: [], achievements: [], log: [], discoveries: [], timeline: [], turnChoices: [],
     flags: Object.fromEntries(FLAGS.map((flag) => [flag, false])),
-    lastPicked: {}, oncePicked: [], turnYears: 0, ending: null, alive: true,
+    lastPicked: {}, oncePicked: [], turnYears: 0, ending: null, alive: true, won: false,
     background: background.id, backgroundName: background.name,
     ambitions: [], completedAmbitions: [],
-    connections: [],
+    contacts: [], // named people met (flavour); the 👥 stat is the number `connections`
     skills: START.skill > 0 ? { [DEFAULT_SKILL]: START.skill } : {},
   }
   setLogContext({ lifeNumber, age: life.age })
@@ -109,10 +110,13 @@ export function getChoiceFilterReasons(card, life, save = null, checkBand = true
 // skillId names the skill a gain teaches (picked cards pass skillFor(card.id)); losses rust the top skill.
 export function applyEffects(life, effects = {}, source = "unspecified", skillId = DEFAULT_SKILL) {
   const next = { ...life }
-  for (const stat of STATS) next[stat] += effects[stat] ?? 0
+  // Percentage returns use the savings you had before the flat change.
+  if (effects.moneyPct) next.money += Math.floor(Math.max(0, life.money ?? 0) * effects.moneyPct / 100)
+  for (const stat of STATS) next[stat] = (next[stat] ?? 0) + (effects[stat] ?? 0)
   next.happiness = clamp(next.happiness, 0, 100)
   next.health = Math.min(next.health, 100)
   next.skill = Math.max(next.skill, 0)
+  next.connections = Math.max(next.connections, 0)
   next.skills = syncSkills(life, next.skill - life.skill, skillId)
   next.flags = { ...life.flags, inDebt: next.money < 0 || life.flags?.inDebt }
   if (DEV_LOG_CONFIG.enabled) {
@@ -140,12 +144,13 @@ export function pickCard(life, cardId, cardsById, save = null) {
     isChoiceEligible(card, life, save, false)
   if (!canPick) return life
 
-  const years = Math.max(1, Math.floor(card.years ?? 1))
+  const years = Math.max(1, Math.min(Math.floor(card.years ?? 1), MAX_AGE - life.age))
   const startAge = life.age
   const endAge = startAge + years
   setLogContext({ lifeNumber: life.lifeNumber, age: startAge })
   log("info", "choiceResolution", "Choice resolves deterministically", { choiceId: card.id, odds: { base: null, luckQuarter: null, skillBonus: null, charismaQuarter: null, finalChance: null }, roll: null, outcome: "effects applied; no success-roll mechanic exists" })
-  let next = applyEffects({ ...life, age: endAge, turnYears: life.turnYears + years }, card.effects, `choice:${card.id}`, skillFor(card.id))
+  // 👥 gains scale with charisma as it was before this pick.
+  let next = applyEffects({ ...life, age: endAge, turnYears: life.turnYears + years }, scaleConnectionGains(card.effects, life.happiness), `choice:${card.id}`, skillFor(card.id))
   next = setFlags(next, card.sets, `choice:${card.id}`)
   next.picked = [...life.picked, cardId]
   next.turnStartAge = life.picked.length ? life.turnStartAge : startAge
@@ -166,8 +171,11 @@ export function pickCard(life, cardId, cardsById, save = null) {
 export function endTurn(life, rng, events) {
   const tickStart = typeof performance !== "undefined" ? performance.now() : Date.now()
   // Legacy callers that have not applied choice years still advance one year.
-  let next = life.turnYears ? { ...life, picked: [] } : { ...life, age: life.age + 1, picked: [] }
+  let next = life.turnYears ? { ...life, picked: [] } : { ...life, age: Math.min(MAX_AGE, life.age + 1), picked: [] }
   setLogContext({ lifeNumber: next.lifeNumber, age: next.age })
+  // Salary, interest and the friends-of-friends snowball for the years just lived.
+  const years = life.turnYears || 1
+  next = applyEffects(next, scaleConnectionGains(passiveEffects(next, years), next.happiness), "passive")
   const checked = events.map((event) => {
     const reasons = []
     if (next.age < (event.minAge ?? 0)) reasons.push({ type: "minAge", required: event.minAge, actual: next.age })
@@ -184,7 +192,7 @@ export function endTurn(life, rng, events) {
   const resolvedEvent = event && chanceRoll <= chance ? event : null
   log("info", "randomEvents", "Year event roll", { age: next.age, eligible: eligible.map((item) => item.id), selectionRoll, selected: event?.id ?? null, chance, chanceRoll, fired: resolvedEvent?.id ?? null })
   if (resolvedEvent) {
-    next = applyEffects(next, resolvedEvent.effects, `event:${resolvedEvent.id}`)
+    next = applyEffects(next, scaleConnectionGains(resolvedEvent.effects, next.happiness), `event:${resolvedEvent.id}`)
     next = setFlags(next, resolvedEvent.sets, `event:${resolvedEvent.id}`)
     next.log = [...next.log, `Age ${next.age}: ${resolvedEvent.name ?? resolvedEvent.id}`]
   }
@@ -196,8 +204,14 @@ export function endTurn(life, rng, events) {
   }
   if (next.money < 0) next = setFlags(next, { inDebt: true }, "debt threshold")
   if (next.flags.kids && next.age >= 55) next = setFlags(next, { grandkids: true }, "age and kids condition")
-  if (next.age <= TUNING.millionaire.maxAge && next.money >= TUNING.millionaire.money) next.ending = "millionaire"
-  next.alive = !checkDeath(next, rng)
+  // Any goal in TUNING.wins ends the life as a win at once; dying of poor health never wins.
+  const win = next.health > 0 ? winFor(next) : null
+  if (win) {
+    next = { ...next, alive: false, won: true, ending: win }
+    log("info", "death", "Win reached", { ending: win, age: next.age, money: next.money, connections: next.connections })
+  } else {
+    next.alive = !checkDeath(next, rng, years)
+  }
   if (!next.alive) next.ending = next.ending ?? endingForLife(next)
   const tickStartAge = life.turnStartAge ?? life.age
   const startStats = life.turnStartStats ?? Object.fromEntries(STATS.map((stat) => [stat, life[stat]]))
@@ -223,15 +237,33 @@ export function endTurn(life, rng, events) {
   return { life: { ...next, turnYears: 0 }, eventId: resolvedEvent?.id ?? null }
 }
 
-export function endingForLife(life) {
-  if (life.ending === "millionaire") return "millionaire"
-  if ((life.connections?.length ?? 0) >= TUNING.connections.endingCount) return "well-connected"
-  if (life.health <= 0) return "health-crisis"
-  if (life.age >= MAX_AGE || life.age >= OLD_AGE) return "old-age"
-  return "early-death"
+// Salary, savings interest and the social snowball for the years just lived.
+export function passiveEffects(life, years = 1) {
+  const { economy, connections: social } = TUNING
+  const working = life.flags?.career && life.age < economy.retireAge
+  const salary = working ? economy.salaryBase + economy.salaryPerSkill * life.skill : 0
+  const interest = life.age < economy.retireAge ? Math.max(0, life.money) * ((1 + economy.interestRate) ** years - 1) : 0
+  const network = life.connections * social.networkRate + (life.flags?.partner ? social.partnerPerYear : 0)
+  return { money: Math.floor(salary * years + interest), connections: Math.floor(network * years) }
 }
 
-export function checkDeath(life, rng) {
+// The first goal reached this turn, checked in a fixed order.
+export function winFor(life) {
+  const { wins } = TUNING
+  if (life.money >= wins.money) return "millionaire"
+  if (life.connections >= wins.connections) return "well-connected"
+  if (life.age >= wins.age) return "centenarian"
+  return null
+}
+
+export function endingForLife(life) {
+  if (life.won && life.ending) return life.ending
+  if (life.health <= 0) return "health-crisis"
+  return winFor(life) ?? (life.age >= OLD_AGE ? "old-age" : "early-death")
+}
+
+// Past OLD_AGE each year lived is a roll; good health makes each roll safer.
+export function checkDeath(life, rng, years = 1) {
   setLogContext({ lifeNumber: life.lifeNumber, age: life.age })
   if (life.health <= 0) {
     log("info", "death", "Death condition met", { cause: "health-crisis", health: life.health })
@@ -241,13 +273,17 @@ export function checkDeath(life, rng) {
     log("info", "death", "Death condition met", { cause: "max-age", maxAge: MAX_AGE })
     return true
   }
-  if (life.age >= OLD_AGE) {
-    const chance = Math.min(1, (life.age - OLD_AGE + 1) * TUNING.oldAgeDeathChancePerYear)
-    const roll = rng()
-    log("info", "death", "Old-age death roll", { chance, roll, died: roll < chance })
-    return roll < chance
+  if (life.age < OLD_AGE) return false
+  const healthFactor = clamp((100 - life.health) / TUNING.healthFactorSpan, TUNING.minHealthFactor, TUNING.maxHealthFactor)
+  let survive = 1
+  for (let age = life.age - years + 1; age <= life.age; age++) {
+    if (age < OLD_AGE) continue
+    survive *= 1 - Math.min(1, (age - OLD_AGE + 1) * TUNING.oldAgeDeathChancePerYear * healthFactor)
   }
-  return false
+  const roll = rng()
+  const died = roll >= survive
+  log("info", "death", "Old-age death roll", { chance: 1 - survive, healthFactor, years, roll, died })
+  return died
 }
 
 export function applyAmbitions(life) {
@@ -259,7 +295,8 @@ export function applyAmbitions(life) {
 export function lifeScore(life) {
   const w = TUNING.score
   const money = Math.min(Math.floor(Math.max(0, life.money) / w.moneyPer), w.moneyCap)
-  return Math.round(life.age + life.happiness * w.happiness + life.skill * w.skill + money + life.achievements.length * w.achievement)
+  return Math.round(life.age + life.happiness * w.happiness + life.skill * w.skill + (life.connections ?? 0) * w.connection +
+    money + life.achievements.length * w.achievement + (life.won ? w.win : 0))
 }
 
 export function awardAchievements(life, achievements) {

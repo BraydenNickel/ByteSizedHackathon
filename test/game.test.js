@@ -5,6 +5,7 @@ import { createConfig } from "@/game.js"
 import { DEAD_CLICK_DELAY, REBORN_SECONDS, TURN_PAUSE } from "@/entities/game-flow.js"
 import { CARDS_BY_ID } from "@/data/cards.js"
 import { START } from "@/logic/life.js"
+import { TUNING } from "@/data/tuning.js"
 
 const CLICK = [480, 0, 300]
 
@@ -62,5 +63,18 @@ describe("reincarnation loop", () => {
     game.check(life.lifeNumber === 2, "life #2")
     game.check(life.age === START.age && life.health >= START.health, "with fresh stats")
     game.check(save.known.includes(a), "but still remembering the first card")
+  })
+
+  test("reaching $1M ends the life as a win and pays the win legacy bonus", () => {
+    game.notify("mouseClick", CLICK).step()
+    game.entity("game").life.money = TUNING.wins.money * 2 // headroom for a gambling pick
+    const [a, b] = game.entity("game").life.hand
+    game.notify("cardPick", a).notify("cardPick", b).step()
+    game.advance(TURN_PAUSE + 0.2)
+
+    const { state, life, report } = game.entity("game")
+    game.check(state === "dead", "the life is over")
+    game.check(life.won && life.ending === "millionaire", "as a millionaire win")
+    game.check(report.winPoints === TUNING.legacy.winPoints, "with the win bonus")
   })
 })

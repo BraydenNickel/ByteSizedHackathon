@@ -13,11 +13,11 @@ import { drawFrame } from "@/sprites/render-pixel-sprite.js"
 import { SPRITES } from "@/sprites/registry.js"
 
 import { CODEX_BUTTON } from "./codex.js"
-import { asciiArt, asciiBar, asciiBox, asciiRule, cellWidth, fitSize, glowText, NEON, setHover, STAT_STYLE, text, textWidth } from "./draw.js"
+import { asciiArt, asciiBar, asciiBox, asciiRule, cellWidth, fitSize, formatNumber, glowText, NEON, setHover, STAT_STYLE, text, textWidth } from "./draw.js"
 import { DEAD_CLICK_DELAY } from "./game-flow.js"
 import { HUD_CONNECTIONS, HUD_SKILLS_BUTTON, inRect, SHOP_BOX, SHOP_INFO_Y, shopItemAt, shopItemEffect, shopItemRect, shopItemStatus, toastIndexAt } from "./hover.js"
 import { CUT_SECONDS, TITLE_CARD_SECONDS } from "./scene.js"
-import { connectionGoal, contactName, lifeConnections, PINK, skillBreakdown, skillsMenuOpen } from "./skills-menu.js"
+import { connectionGoal, contactName, lifeContacts, PINK, skillBreakdown, skillsMenuOpen } from "./skills-menu.js"
 import { lifeStage } from "./world.js"
 
 const ENDING_COUNT = ENDINGS.length
@@ -49,23 +49,26 @@ const HEART_SECONDS = 0.9
 const SKILL_PULSE_SECONDS = 1.6
 const HUD_TIPS = [
   // listed before the stat columns they sit inside, so they win the hit-test
-  { key: "connections", rect: HUD_CONNECTIONS, color: PINK, tip: `Connections — meet ${connectionGoal()} people for the Well Connected ending` },
+  { key: "connections", rect: HUD_CONNECTIONS, color: PINK, tip: `Connections — reach ${connectionGoal()} to win (Well Connected). Higher Charisma = bigger gains` },
   { key: "skillsButton", rect: HUD_SKILLS_BUTTON, color: STAT_STYLE.skill.color, tip: "Skills — what you've learned, card unlocks and connections" },
-  { key: "life", rect: [8, 0, 150, HUD_H], color: NEON.magenta, tip: "Life # and age — each turn spends years" },
+  { key: "life", rect: [8, 0, 150, HUD_H], color: NEON.magenta, tip: `Life # and age — each turn spends years; reach ${TUNING.wins.age} to win` },
   { key: "health", rect: [164, 0, 150, HUD_H], color: STAT_STYLE.health.color, tip: "Health — at 0 your life ends" },
-  { key: "happiness", rect: [329, 0, 150, HUD_H], color: STAT_STYLE.happiness.color, tip: "Charisma — your joy. Happier people make more connections" },
-  { key: "money", rect: [494, 0, 150, HUD_H], color: STAT_STYLE.money.color, tip: "Money — pays for choices; adds to life score" },
+  { key: "happiness", rect: [329, 0, 150, HUD_H], color: STAT_STYLE.happiness.color, tip: "Charisma — your joy. Scales 👥 gains and the odds of meeting people" },
+  { key: "money", rect: [494, 0, 150, HUD_H], color: STAT_STYLE.money.color, tip: `Money — reach $${formatNumber(TUNING.wins.money)} to win (Millionaire)` },
   { key: "skill", rect: [659, 0, 120, HUD_H], color: STAT_STYLE.skill.color, tip: "Skill — unlocks choices; adds to life score" },
   { key: "memory", rect: [WIDTH - 140, 0, 132, HUD_H], color: NEON.magenta, tip: "Memories — choices you remember across lives (journal %)" },
 ]
+const STAT_X = 170
+const STAT_GAP = 128
+const BAR_W = 100
 
-// "♥ 3/8" beside the CHA bar; a small heart burst when someone new is met.
+// "👥 12/50" beside the CHA bar (the Well Connected win); a heart burst when someone is met by name.
 function renderConnections(ctx, entity, life) {
   const [x] = HUD_CONNECTIONS
   const goal = connectionGoal()
-  const met = lifeConnections(life).length
+  const met = life.connections ?? 0
   const p = (entity.heartTime ?? 0) / HEART_SECONDS // 1 → 0
-  glowText(ctx, `♥ ${met}/${goal}`, x + 4, 30, { size: 12, weight: "bold", color: p > 0 || met >= goal ? "#ffd1e6" : PINK, glow: PINK, blur: 6 + p * 18 })
+  glowText(ctx, `👥 ${met}/${goal}`, x + 4, 30, { size: 11, weight: "bold", color: p > 0 || met >= goal ? "#ffd1e6" : PINK, glow: PINK, blur: 6 + p * 18 })
   if (p <= 0) return
   ctx.save()
   ctx.globalAlpha = p
@@ -155,8 +158,11 @@ export const Hud = {
     STATS.forEach(({ key, bar }, i) => {
       const { icon, color } = STAT_STYLE[key]
       const x = 170 + i * 165
-      glowText(ctx, `${icon} ${life[key]}`, x, 8, { size: 16, weight: "bold", color, blur: 8 })
-      if (bar) {
+      glowText(ctx, `${icon} ${formatNumber(life[key])}`, x, 8, { size: 16, weight: "bold", color, blur: 8 })
+      if (key === "money") {
+        // savings fill toward the Millionaire win
+        text(ctx, asciiBar(Math.max(0, life.money), TUNING.wins.money, BAR_CELLS, { full: "$", empty: "." }), x, 30, { size: 12, weight: "bold", color })
+      } else if (bar) {
         const value = Math.max(0, Math.min(100, entity.shown[key] ?? life[key]))
         const danger = key === "health" && value < 25 && Math.sin(entity.time * 10) > 0
         text(ctx, asciiBar(value, 100, BAR_CELLS), x, 30, { size: 12, weight: "bold", color: danger ? "#ffffff" : color })
@@ -166,7 +172,7 @@ export const Hud = {
         const p = 1 - entity.deltaTimer / DELTA_SECONDS
         ctx.save()
         ctx.globalAlpha = 1 - p * p
-        glowText(ctx, `${d > 0 ? "+" : ""}${d}`, x + 96, 10 - p * 8, { size: 14, weight: "bold", color: d > 0 ? "#9effa0" : "#ff8080", blur: 6 })
+        glowText(ctx, `${d > 0 ? "+" : "-"}${formatNumber(Math.abs(d))}`, x + 96, 10 - p * 8, { size: 14, weight: "bold", color: d > 0 ? "#9effa0" : "#ff8080", blur: 6 })
         ctx.restore()
       }
     })
@@ -458,6 +464,8 @@ function renderTitle(ctx, game, time, hover = {}) {
 
   const prompt = lives > 0 ? "> CLICK TO BE BORN AGAIN" : "> CLICK TO BE BORN"
   renderCta(ctx, prompt, cx, top + 456, time, { hot: hover.cta, size: 26 })
+  const goals = `WIN: $${formatNumber(TUNING.wins.money)} | ${TUNING.wins.connections} 👥 CONNECTIONS | AGE ${TUNING.wins.age}`
+  text(ctx, goals, cx, top + 500, { size: 14, weight: "bold", align: "center", color: NEON.amber })
 }
 
 // An ASCII headstone with the years carved in.
@@ -474,7 +482,7 @@ const STONE = [
 
 function renderTombstone(ctx, cx, y, life) {
   asciiArt(ctx, STONE, cx, y, { size: 13, lineHeight: 13, color: "#8f88b0", weight: "bold" })
-  glowText(ctx, "R.I.P.", cx, y + 39, { size: 13, weight: "bold", align: "center", color: NEON.ink, blur: 8 })
+  glowText(ctx, life.won ? "WON" : "R.I.P.", cx, y + 39, { size: 13, weight: "bold", align: "center", color: NEON.ink, blur: 8 })
   text(ctx, `${TUNING.start.age} - ${life.age}`, cx, y + 65, { size: 13, weight: "bold", align: "center", color: NEON.amber })
 }
 
@@ -492,9 +500,10 @@ function renderDeath(ctx, game, time, hover = {}) {
   const cause = {
     "health-crisis": "Your body gave out.",
     "old-age": "You passed peacefully of old age.",
-    millionaire: "You built a fortune before your time ran out.",
+    millionaire: "You made your first million. You win!",
+    "well-connected": `${TUNING.wins.connections} people would cross town for you. You win!`,
+    centenarian: "You lived to see 100. You win!",
     "early-death": "Your life ended unexpectedly.",
-    "well-connected": "Surrounded by people who knew you.",
   }[life.ending] ?? "Your life came to a close."
   const report = game.report ?? {}
   const goals = life.completedAmbitions.map((id) => life.ambitions.find((item) => item.id === id)?.name).filter(Boolean)
@@ -503,13 +512,15 @@ function renderDeath(ctx, game, time, hover = {}) {
   const ending = game.ending
   if (ending) {
     const connected = life.ending === "well-connected"
-    const header = connected ? `-=[ ♥ ENDING: ${ending.title.toUpperCase()} ♥ ]=-` : `-=[ ENDING: ${ending.title.toUpperCase()} ]=-`
-    glowText(ctx, header, cx, top, { size: 15, weight: "bold", align: "center", color: connected ? PINK : NEON.cyan, blur: 12 })
+    const title = (life.won ? ENDINGS.find((item) => item.id === life.ending)?.name ?? ending.title : ending.title).toUpperCase()
+    const mark = connected ? "♥" : "★"
+    const header = life.won ? `-=[ ${mark} YOU WON: ${title} ${mark} ]=-` : `-=[ ENDING: ${title} ]=-`
+    glowText(ctx, header, cx, top, { size: 15, weight: "bold", align: "center", color: connected ? PINK : life.won ? NEON.amber : NEON.cyan, blur: 12 })
   }
 
   renderTombstone(ctx, cx, top + 20, life)
 
-  glowText(ctx, `LIFE #${life.lifeNumber} ENDED AT AGE ${life.age}`, cx, top + 132, { size: 28, weight: "bold", align: "center", color: NEON.ink, glow: NEON.magenta, blur: 12 })
+  glowText(ctx, `LIFE #${life.lifeNumber} ${life.won ? "WON" : "ENDED"} AT AGE ${life.age}`, cx, top + 132, { size: 28, weight: "bold", align: "center", color: NEON.ink, glow: NEON.magenta, blur: 12 })
   text(ctx, cause, cx, top + 166, { size: 15, align: "center", color: NEON.dim })
 
   // score counts up
@@ -522,19 +533,19 @@ function renderDeath(ctx, game, time, hover = {}) {
     ctx.restore()
   }
 
-  const stats = ["money", "happiness", "skill"].map((key) => `${STAT_STYLE[key].icon} ${life[key]}`).join("    ")
+  const stats = ["money", "happiness", "skill", "connections"].map((key) => `${STAT_STYLE[key].icon} ${formatNumber(life[key] ?? 0)}`).join("    ")
   text(ctx, stats, cx, top + 248, { size: 17, weight: "bold", align: "center", color: NEON.ink })
   const skillLine = `SKILLS: ${skillBreakdown(life) || "none learned"}`
   text(ctx, skillLine, cx, top + 272, { size: fitSize(ctx, skillLine, 720, { size: 13, min: 10 }), align: "center", color: STAT_STYLE.skill.color })
-  const people = lifeConnections(life)
+  const people = lifeContacts(life)
   const friends = people.slice(0, 8).map((c) => contactName(c.id))
   const peopleLine = people.length
-    ? `♥ ${people.length}/${connectionGoal()} CONNECTIONS: ${friends.join(", ")}${people.length > 8 ? ", …" : ""}`
-    : `♥ 0/${connectionGoal()} CONNECTIONS -- no one met this life`
+    ? `♥ MET ${people.length}: ${friends.join(", ")}${people.length > 8 ? ", …" : ""}`
+    : "♥ MET -- no one new this life"
   text(ctx, peopleLine, cx, top + 292, { size: fitSize(ctx, peopleLine, 720, { size: 13, min: 9 }), align: "center", color: PINK })
   const trophies = names.length ? `ACHIEVED: ${names.join(" | ")}` : "No achievements this time."
   text(ctx, trophies, cx, top + 314, { size: fitSize(ctx, trophies, 720, { size: 14, min: 10 }), align: "center", color: NEON.amber })
-  const legacy = `Legacy: age ${report.agePoints ?? 0} | stats ${report.statPoints ?? 0} | discoveries ${report.discoveryPoints ?? 0} | goals ${report.ambitionPoints ?? 0}`
+  const legacy = `Legacy: age ${report.agePoints ?? 0} | stats ${report.statPoints ?? 0} | discoveries ${report.discoveryPoints ?? 0} | goals ${report.ambitionPoints ?? 0}${report.winPoints ? ` | win ${report.winPoints}` : ""}`
   text(ctx, legacy, cx, top + 335, { size: fitSize(ctx, legacy, 720, { size: 12, min: 10 }), align: "center", color: NEON.dim })
 
   const memories = `✦ ${game.learnedThisLife} new memories | Journal ${journal(game.save)}%${goals.length ? ` | Goals: ${goals.join(", ")}` : ""}`

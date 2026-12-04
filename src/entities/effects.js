@@ -6,7 +6,7 @@ import { renderParticles } from "@inglorious/renderer-2d/particles.js"
 import { CARD_XS, CARD_Z, COLORS, GROUND_Z, HEIGHT, PLACE_COLORS, STAGE_X, WIDTH } from "@/layout.js"
 import { renderPixelSprite } from "@/sprites/render-pixel-sprite.js"
 
-import { glowText, STAT_STYLE, text } from "./draw.js"
+import { formatNumber, glowText, STAT_STYLE, text } from "./draw.js"
 
 // --- Particles ---------------------------------------------------------------
 // "sparks" draws above the world.
@@ -157,8 +157,8 @@ const FLOAT_SECONDS = 1.3
 export const Floaters = {
   statsChanged(entity, delta, api) {
     const [x] = api.getEntity("person").position
-    const items = Object.entries(delta).map(([stat, n], i) => ({
-      text: `${n > 0 ? "+" : ""}${n} ${STAT_STYLE[stat].icon}`,
+    const items = Object.entries(delta).filter(([stat]) => STAT_STYLE[stat]).map(([stat, n], i) => ({
+      text: `${n > 0 ? "+" : "−"}${formatNumber(Math.abs(n))} ${STAT_STYLE[stat].icon}`,
       color: n > 0 ? STAT_STYLE[stat].color : "#ff8080",
       x: x + (i - (Object.keys(delta).length - 1) / 2) * 84,
       z: GROUND_Z + 90,

@@ -29,6 +29,7 @@ export const COLORS = {
   money: "#ffd86b",
   happiness: "#6fe0a8",
   skill: "#8ab4ff",
+  connections: "#ff9fd2",
   memory: "#c86bff",
 }
 

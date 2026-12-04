@@ -23,6 +23,8 @@ export const STAT_STYLE = {
   happiness: { icon: "CHA", color: NEON.green },
   money: { icon: "$", color: NEON.amber },
   skill: { icon: "SKL", color: NEON.blue },
+  connections: { icon: "👥", color: "#ff7eb6" },
+  moneyPct: { icon: "$", suffix: "%", color: NEON.amber }, // investment returns: +6% $
 }
 
 // --- Pointer cursor -----------------------------------------------------------
@@ -78,11 +80,14 @@ export function roundRect(ctx, x, y, w, h, r, fill, stroke) {
   ctx.restore()
 }
 
-/** [{ stat, n, label }] for each non-zero effect, e.g. { stat: "health", n: 5, label: "+5 HP" }. */
+/** [{ stat, n, label }] for each non-zero effect, e.g. { stat: "health", n: 5, label: "+5 HP" }, { stat: "connections", n: 2, label: "+2 👥" }. */
 export function effectLines(effects = {}) {
   return Object.entries(effects)
     .filter(([, n]) => n)
-    .map(([stat, n]) => ({ stat, n, label: `${n > 0 ? "+" : ""}${n} ${STAT_STYLE[stat]?.icon ?? stat}` }))
+    .map(([stat, n]) => {
+      const style = STAT_STYLE[stat]
+      return { stat, n, label: `${n > 0 ? "+" : "-"}${formatNumber(Math.abs(n))}${style?.suffix ?? ""} ${style?.icon ?? stat}` }
+    })
 }
 
 export function formatEffects(effects = {}) {
@@ -249,4 +254,9 @@ export function asciiArt(ctx, lines, cx, y, { size = 14, lineHeight = size, colo
   }
   for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], cx, y + i * lineHeight)
   ctx.restore()
+}
+
+/** 1234567 → "1,234,567" (rounded). */
+export function formatNumber(n) {
+  return Math.round(n).toLocaleString("en-US")
 }

@@ -42,7 +42,7 @@ export const Game = [
       },
       keyboardKeyDown(entity, code, api) {
         if (codexOpen(api)) return
-        if (!/^Digit[1-6]$/.test(code)) return
+        if (!/^Digit[1-9]$/.test(code)) return
         buyShopItem(entity, Number(code.slice(-1)) - 1, api)
       },
       legacySpend(entity, itemId, api) {
@@ -151,15 +151,16 @@ function skillsOpen(api) {
   return Boolean(api.getEntity("skills")?.open)
 }
 
-// A social card may introduce someone; odds scale with charisma (happiness).
+// A social card may introduce someone by name; odds scale with charisma (happiness).
+// Named contacts are flavour milestones: meeting someone never changes 👥.
 function meetPeople(entity, cardId, api) {
   const { life, contact } = rollConnection(entity.life, cardId, entity.rng)
   if (!contact) return
   entity.life = life
-  const total = life.connections.length
+  const total = life.contacts.length
   log("info", "connections", "Connection made", { cardId, contactId: contact.id, total, happiness: life.happiness })
-  api.notify("connectionMade", { contact, total, goal: TUNING.connections.endingCount })
-  api.notify("toast", { text: `♥ New connection: ${contact.name}`, color: "#ff7eb6" })
+  api.notify("connectionMade", { contact, total })
+  api.notify("toast", { text: `♥ You met ${contact.name}`, color: "#ff7eb6" })
 }
 
 function announceSkill(entity, cardId, gained, api) {
@@ -240,6 +241,7 @@ function finishTurn(entity, api) {
   if (timelineEntry) log("info", "death", "Year timeline", timelineEntry)
   api.notify("statsChanged", diff(before, life))
   if (!life.alive) {
+    if (life.won) api.notify("toast", { text: `★ You won: ${ENDINGS.find((item) => item.id === life.ending)?.name}!`, color: "#ffd86b" })
     finishLife(entity, life, api)
     return
   }
@@ -259,6 +261,10 @@ function finishLife(entity, life, api) {
     newEnding: ending.isNew,
     completion,
   })
+  if (life.won) {
+    report.winPoints = TUNING.legacy.winPoints
+    report.total += report.winPoints
+  }
   report.completion = completion
   report.ending = life.ending
   report.discoveries = entity.learnedThisLife
@@ -310,7 +316,7 @@ function sample(rng, items, n) {
 
 function diff(before, after) {
   const out = {}
-  for (const stat of ["health", "money", "happiness", "skill"]) {
+  for (const stat of ["health", "money", "happiness", "skill", "connections"]) {
     const delta = after[stat] - before[stat]
     if (delta) out[stat] = delta
   }
@@ -318,7 +324,7 @@ function diff(before, after) {
 }
 
 function statsOf(life) {
-  return { health: life.health, money: life.money, happiness: life.happiness, skill: life.skill }
+  return { health: life.health, money: life.money, happiness: life.happiness, skill: life.skill, connections: life.connections }
 }
 
 function now() { return typeof performance !== "undefined" ? performance.now() : Date.now() }
