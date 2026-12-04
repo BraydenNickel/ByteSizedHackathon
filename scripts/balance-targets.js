@@ -1,5 +1,8 @@
 // Balance report: `bun run balance:targets [lives] [seed]`. Target: a life lasts 60–90 years and scores 150–300.
+import { setLoggerMode } from "../src/logic/logger.js"
 import { seededRng, simulateLives } from "../src/logic/simulate.js"
+
+setLoggerMode("quiet") // the dev logger traces every year; keep this report readable
 
 const count = Number(process.argv[2] ?? 2000)
 const seed = Number(process.argv[3] ?? 42)
