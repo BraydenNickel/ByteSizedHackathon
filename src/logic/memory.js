@@ -54,6 +54,16 @@ export function writeSave(storage, save) {
   } catch (error) { log("warn", "saveLoad", "Save write failed", { key: SAVE_KEY, error: error?.message ?? String(error) }) }
 }
 
+export function clearSave(storage) {
+  try {
+    if (typeof storage?.removeItem === "function") storage.removeItem(SAVE_KEY)
+    else storage?.setItem(SAVE_KEY, JSON.stringify(emptySave()))
+    log("info", "saveLoad", "Persistent save cleared", { key: SAVE_KEY })
+  } catch (error) {
+    log("warn", "saveLoad", "Save clear failed", { key: SAVE_KEY, error: error?.message ?? String(error) })
+  }
+}
+
 export function isKnown(save, id) { return save.known.includes(id) }
 
 export function remember(save, id) {

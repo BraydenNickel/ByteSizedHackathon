@@ -15,7 +15,7 @@ import { SPRITES } from "@/sprites/registry.js"
 import { CODEX_BUTTON } from "./codex.js"
 import { asciiArt, asciiBar, asciiBox, asciiRule, cellWidth, fitSize, formatNumber, glowText, NEON, setHover, STAT_STYLE, text, textWidth } from "./draw.js"
 import { DEAD_CLICK_DELAY } from "./game-flow.js"
-import { HUD_CONNECTIONS, HUD_SKILLS_BUTTON, inRect, SHOP_BOX, SHOP_INFO_Y, shopItemAt, shopItemEffect, shopItemRect, shopItemStatus, toastIndexAt } from "./hover.js"
+import { HUD_CONNECTIONS, HUD_SKILLS_BUTTON, inRect, MENU_BOX, MENU_BUTTON, MENU_CANCEL, MENU_CONFIRM, MENU_RESET, MENU_RESTART, SHOP_BOX, SHOP_INFO_Y, shopItemAt, shopItemEffect, shopItemRect, shopItemStatus, toastIndexAt } from "./hover.js"
 import { CUT_SECONDS, TITLE_CARD_SECONDS } from "./scene.js"
 import { connectionGoal, contactName, lifeContacts, PINK, skillBreakdown, skillsMenuOpen } from "./skills-menu.js"
 import { lifeStage } from "./world.js"
@@ -265,7 +265,10 @@ export const Overlay = {
     entity.hoverShop = title ? shopItemAt(pointer, game.save) : -1
     const onButton = title && inRect(CODEX_BUTTON, pointer)
     entity.hoverCta = Boolean(pointer) && ((title && entity.hoverShop < 0 && !onButton) || deadReady)
-    setHover("overlay", Boolean(pointer) && (title || deadReady))
+    entity.menuHover = !game.menuOpen
+      ? inRect(MENU_BUTTON, pointer) ? "button" : null
+      : inRect(game.menuConfirm ? MENU_CONFIRM : MENU_RESET, pointer) ? "primary" : inRect(game.menuConfirm ? MENU_CANCEL : MENU_RESTART, pointer) ? "secondary" : null
+    setHover("overlay", Boolean(pointer) && (title || deadReady || entity.menuHover !== null || game.menuOpen))
   },
 
   render(entity, ctx, api) {
@@ -275,7 +278,41 @@ export const Overlay = {
     if (game.state === "title") renderTitle(ctx, game, entity.time, hover)
     if (game.state === "dead") renderDeath(ctx, { ...game, ending: api.getEntity("scene").ending }, entity.time, hover)
     if (game.state === "reborn") renderReborn(ctx, game, entity.time)
+    renderGameMenu(ctx, game, entity.menuHover)
   },
+}
+
+function drawMenuButton(ctx, rect, label, hot = false, color = NEON.cyan) {
+  const [x, y, w, h] = rect
+  asciiBox(ctx, x, y, w, h, { color, fill: "rgba(4,4,10,0.94)", size: 13, glow: hot ? 12 : 4 })
+  glowText(ctx, label, x + w / 2, y + h / 2, { size: 13, weight: "bold", align: "center", baseline: "middle", color: hot ? CTA_HOT : NEON.ink, blur: hot ? 12 : 4 })
+}
+
+function renderGameMenu(ctx, game, hover) {
+  ctx.save()
+  ctx.translate(0, -HEIGHT)
+  drawMenuButton(ctx, MENU_BUTTON, "[ MENU ]", hover === "button")
+  if (!game.menuOpen) {
+    ctx.restore()
+    return
+  }
+
+  const [x, y, w, h] = MENU_BOX
+  asciiBox(ctx, x, y, w, h, { color: game.menuConfirm ? NEON.red : NEON.cyan, fill: "rgba(4,4,10,0.97)", size: 13, glow: 12, title: game.menuConfirm ? "ERASE SAVE DATA?" : "LIFE MENU" })
+  if (game.menuConfirm) {
+    text(ctx, "This erases every life, memory, unlock, and score.", WIDTH / 2, y + 58, { size: 14, align: "center", color: NEON.ink })
+    text(ctx, "This cannot be undone.", WIDTH / 2, y + 80, { size: 13, align: "center", color: NEON.red })
+    drawMenuButton(ctx, MENU_CONFIRM, "ERASE ALL DATA", hover === "primary", NEON.red)
+    drawMenuButton(ctx, MENU_CANCEL, "CANCEL", hover === "secondary", NEON.cyan)
+    ctx.restore()
+    return
+  }
+
+  text(ctx, "Restart from the beginning of this life?", WIDTH / 2, y + 54, { size: 14, align: "center", color: NEON.ink })
+  drawMenuButton(ctx, MENU_RESTART, "START THIS LIFE OVER", hover === "secondary", NEON.cyan)
+  drawMenuButton(ctx, MENU_RESET, "RESET ALL SAVED GAME DATA", hover === "primary", NEON.red)
+  text(ctx, "Restart keeps your journal and upgrades.", WIDTH / 2, y + h - 18, { size: 12, align: "center", color: NEON.dim })
+  ctx.restore()
 }
 
 // Location tag (bottom-left), the choice as a subtitle (bottom-right), and
