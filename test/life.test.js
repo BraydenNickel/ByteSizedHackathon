@@ -8,8 +8,8 @@ import {
   lifeScore,
   pickCard,
   START,
-  YEARS_PER_TURN,
 } from "@/logic/life.js"
+import { BACKGROUNDS } from "@/data/tuning.js"
 
 const CARDS = [
   { id: "work", place: "office", effects: { money: 300, happiness: -5 } },
@@ -20,11 +20,16 @@ const CARDS = [
 const BY_ID = Object.fromEntries(CARDS.map((card) => [card.id, card]))
 const EVENTS = [{ id: "rain", effects: { happiness: -1 } }]
 const alwaysLow = () => 0
+// rng 0.99 always rolls the last background (Quiet Home: +4 happiness, +3 health)
+const lastBackground = () => 0.99
 
 describe("createLife", () => {
-  test("starts at the starting stats", () => {
-    const life = createLife(3)
-    expect(life).toMatchObject({ ...START, lifeNumber: 3, alive: true })
+  test("starts at the starting stats plus the rolled background", () => {
+    const background = BACKGROUNDS.at(-1)
+    const life = createLife(3, lastBackground)
+    expect(life).toMatchObject({ age: START.age, money: START.money, lifeNumber: 3, alive: true, background: background.id })
+    expect(life.happiness).toBe(START.happiness + background.effects.happiness)
+    expect(life.health).toBe(START.health + background.effects.health)
     expect(life.picked).toEqual([])
   })
 })
@@ -38,24 +43,24 @@ describe("drawHand", () => {
 })
 
 describe("pickCard", () => {
-  const life = { ...createLife(1), hand: ["work", "gym", "party", "study"] }
+  const life = { ...createLife(1, lastBackground), hand: ["work", "gym", "party", "study"] }
 
   test("applies the card's effects", () => {
     const next = pickCard(life, "work", BY_ID)
-    expect(next.money).toBe(START.money + 300)
+    expect(next.money).toBe(life.money + 300)
+    expect(next.age).toBe(life.age + 1)
     expect(next.picked).toEqual(["work"])
   })
 
   test("picking the same card twice counts once", () => {
     const next = pickCard(pickCard(life, "work", BY_ID), "work", BY_ID)
-    expect(next.money).toBe(START.money + 300)
+    expect(next.money).toBe(life.money + 300)
     expect(next.picked).toEqual(["work"])
   })
 
   test("ignores cards not in the hand", () => {
-    const next = pickCard({ ...life, hand: ["gym"] }, "work", BY_ID)
-    expect(next.money).toBe(START.money)
-    expect(next.picked).toEqual([])
+    const gymOnly = { ...life, hand: ["gym"] }
+    expect(pickCard(gymOnly, "work", BY_ID)).toBe(gymOnly)
   })
 
   test("clamps happiness to 0..100, lets money go negative", () => {
@@ -67,11 +72,12 @@ describe("pickCard", () => {
 })
 
 describe("endTurn", () => {
-  test("ages the life and applies one event", () => {
-    const { life, eventId } = endTurn(createLife(1), alwaysLow, EVENTS)
-    expect(life.age).toBe(START.age + YEARS_PER_TURN)
+  test("a turn with no picks still ages one year and applies one event", () => {
+    const start = createLife(1, lastBackground)
+    const { life, eventId } = endTurn(start, alwaysLow, EVENTS)
+    expect(life.age).toBe(start.age + 1)
     expect(eventId).toBe("rain")
-    expect(life.happiness).toBe(START.happiness - 1)
+    expect(life.happiness).toBe(start.happiness - 1)
     expect(life.picked).toEqual([])
   })
 })

@@ -12,7 +12,8 @@ import { formatEffects } from "./draw.js"
 
 export const TURN_PAUSE = 1.4
 export const REBORN_SECONDS = 2.5
-export const DEAD_CLICK_DELAY = 1
+export const DEAD_CLICK_DELAY = 2 // long enough that a stray card click can't skip the death screen
+
 const storage = () => globalThis.localStorage
 
 export const Game = [
@@ -48,11 +49,18 @@ export const Game = [
         if (life === before) return
         entity.life = life
         const card = CARDS_BY_ID[cardId]
+        api.notify("cardChosen", { cardId, slot: before.hand.indexOf(cardId), place: card.place })
         learn(entity, cardId, card.name, api)
         entity.life = { ...entity.life, discoveries: [...new Set([...entity.life.discoveries, cardId])] }
         api.notify("statsChanged", diff(before, life))
         api.notify("personGo", card.place)
         if (life.picked.length >= PICKS_PER_TURN) entity.turnTimer = TURN_PAUSE
+      },
+      // DEV ONLY: press K to die now (for testing the death/reborn screens).
+      keyboardKeyUp(entity, code, api) {
+        if (!import.meta.env?.DEV || code !== "KeyK") return
+        entity.life = { ...entity.life, health: -100, picked: [] }
+        finishTurn(entity, api)
       },
       update(entity, dt, api) {
         if (entity.turnTimer <= 0) return
@@ -110,11 +118,15 @@ function finishTurn(entity, api) {
   }
   const awarded = awardAchievements(life, ACHIEVEMENTS)
   life = applyAmbitions(awarded.life)
-  awarded.earned.forEach((a) => api.notify("toast", { text: `🏆 ${a.name}  +25`, color: "#ffd86b" }))
+  awarded.earned.forEach((a) => {
+    api.notify("toast", { text: `🏆 ${a.name}  +25`, color: "#ffd86b" })
+    api.notify("achievement", a.id)
+  })
   const completedNow = life.completedAmbitions.filter((id) => !before.completedAmbitions.includes(id))
   completedNow.forEach((id) => {
     const ambition = life.ambitions.find((item) => item.id === id)
     api.notify("toast", { text: `Ambition complete: ${ambition.name}  +${TUNING.legacy.endingPoints} legacy`, color: "#ffd86b" })
+    api.notify("achievement", id)
   })
   api.notify("statsChanged", diff(before, life))
   if (!life.alive) {
@@ -162,6 +174,7 @@ function learn(entity, id, name, api) {
   entity.learnedThisLife += 1
   writeSave(storage(), save)
   api.notify("toast", { text: `✦ New memory: ${name}`, color: "#c86bff" })
+  api.notify("memoryLearned", { id, name })
 }
 
 function sample(rng, items, n) {

@@ -43,18 +43,20 @@ One owner per task, each in their own files, so nobody edits the same file. Prio
 ### P0
 - [ ] **E1. Deploy**: `pnpm build`, then put `dist/` on Vercel or Netlify. Test the live URL in a private window, where there's no save yet.
 - [ ] **A1. Balance pass**: play 3 lives. An average life should last 60–90 years and score 150–300. Tune the numbers in `src/data/`.
-- [ ] **C1. Bug**: the "CHOSEN" label covers the effect numbers. Make it a small badge in the corner of the card (`src/entities/card.js`).
+- [x] **C1. Bug**: the "CHOSEN" label covered the effect numbers. It's now a corner badge. *(branch `ART-effects-UI`)*
 - [ ] **E2. Demo script (60 s)**: play life 1 (all `???`, make a mistake), die, reincarnate, show that the cards are now revealed and play smarter. *That moment is the pitch.*
 
 ### P1
 - [ ] **A2. Content**: grow to about 25 cards, 15 events and 10 achievements. Keep 3–4 traps. Use `minAge` on events so the story fits each stage of life. (`src/data/*`)
-- [ ] **B1. Art**: 2+ frames per pose, different shapes for each life stage (a cane or stoop for the elder, a smaller body when young), clouds or trees on the street. (`src/sprites/*`)
-- [ ] **C2. Game feel**: cards slide in each turn, particles on death and rebirth, a small screen shake when health drops 10 or more.
+- [x] **B1. Art** *(branch `ART-effects-UI`)*: a sprite for each life stage (a kid with a cap, an adult, a stooped elder with a cane and glasses). Idle blinks and breathes, the walk has 4 frames, the character jumps when happy and shakes when hurt. Trees, lamps, drifting clouds, a bird, stars late in life, a tombstone.
+- [x] **C2. Game feel** *(branch `ART-effects-UI`)*: cards deal in with a stagger and overshoot. Particles on card picks, new memories, achievements (confetti), death, and along the rebirth soul's path. Chimney smoke. Screen shake on big losses. Stat numbers float up over the character.
+- [x] **UI pass** *(branch `ART-effects-UI`)*: HUD bars ease into place and flash when health is low. There's a life-stage label, a memory progress ring and a "Choose… (1/2)" prompt. Toasts slide in. The title glows and has a soul waiting to be born. The death screen has a tombstone, fades in, counts the score up, and ignores clicks for 2 s. A "Reincarnating…" caption shows during rebirth.
+- [ ] **B2. Art, still to do**: draw the `BABY` sprite (in `src/sprites/character.js`, not yet used) when a life starts. Building signs, a night tint on windows.
 - [ ] **D1. Memory screen**: on the title screen, list every card and event, known or `???`, with the count. (New entity `src/entities/codex.js`, then register it in `src/game.js`.)
 
 ### P2
 - [ ] Sound: the engine has an audio behavior. Search for it with the MCP.
-- [ ] Keyboard input: keys 1–4 to pick a card.
+- [ ] Keyboard input: keys 1–4 to pick a card. The `keyboard` entity is already registered; handle `keyboardKeyUp(entity, code)` with `Digit1`–`Digit4`.
 - [ ] A "legacy" bonus: a small starting perk after 3+ lives.
 - [ ] Mobile/touch check.
 
@@ -62,7 +64,9 @@ One owner per task, each in their own files, so nobody edits the same file. Prio
 
 ## Things to know before you code
 - **Coordinates are y-up.** `position = [x, 0, z]` and z = 0 is the **bottom** of the canvas. Inside `render(entity, ctx, api)`, canvas y grows downward from the entity's position. Shared positions are in `src/layout.js`.
-- **Events are how entities talk.** `api.notify("toast", { text, color })`. Existing events: `lifeStart`, `cardPick`, `statsChanged`, `personGo`, `toast`, `personDie`, `reincarnate`.
+- **Events are how entities talk.** `api.notify("toast", { text, color })`. Existing events: `lifeStart`, `cardPick`, `cardChosen` (`{ cardId, slot, place }`), `statsChanged`, `personGo`, `toast`, `memoryLearned` (`{ id, name }`), `achievement`, `personDie`, `reincarnate`.
+- **Effects** live in `src/entities/effects.js`. For a particle burst, use `emitBurst(api, { into: "sparks", count, position, spread, acceleration, lifetime, tint })`.
+- **Test the death screen fast:** in `pnpm dev`, press **K** to end the current life. It only works in development builds.
 - **Keep game rules in `src/logic/`** and test them. Put only sequencing and drawing in `src/entities/`.
 - **New entity?** Add the type and the starting entity in `src/game.js`; the lead owns that file, so tell them.
 - **Use the inglorious MCP**: `search` before using an engine API, and `validate-imports` after. The engine has no root import; always import a subpath like `@inglorious/engine/core/engine.js`.

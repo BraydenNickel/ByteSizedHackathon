@@ -16,6 +16,9 @@ const SKY = [
   { age: 90, top: "#1b1442", bottom: "#5b3f8c" }, // night
 ]
 
+// Fixed star positions (canvas px from the top), so they don't flicker.
+const STARS = Array.from({ length: 40 }, (_, i) => [(i * 197) % WIDTH, 50 + ((i * 89) % (HEIGHT - GROUND_Z - 90))])
+
 export const Background = {
   render(entity, ctx, api) {
     const game = api.getEntity("game")
@@ -28,6 +31,13 @@ export const Background = {
     ctx.fillStyle = gradient
     ctx.fillRect(0, -HEIGHT, WIDTH, HEIGHT - GROUND_Z)
 
+    // Stars come out late in life.
+    if (age >= 70) {
+      const alpha = Math.min((age - 70) / 15, 1)
+      ctx.fillStyle = `rgba(255,255,255,${alpha})`
+      for (const [sx, sy] of STARS) ctx.fillRect(sx, -HEIGHT + sy, 3, 3)
+    }
+
     // The sun crosses the sky over a lifetime.
     const t = Math.min(Math.max((age - 18) / 72, 0), 1)
     const sunX = 60 + t * (WIDTH - 120)
@@ -37,11 +47,22 @@ export const Background = {
     ctx.arc(sunX, sunY, 26, 0, Math.PI * 2)
     ctx.fill()
 
-    // street + card panel
+    // grass strip, sidewalk, road with dashes, then the card panel
+    ctx.fillStyle = "#5fa86a"
+    ctx.fillRect(0, -GROUND_Z - 4, WIDTH, 4)
+    ctx.fillStyle = "#8c84a6"
+    ctx.fillRect(0, -GROUND_Z, WIDTH, 8)
     ctx.fillStyle = "#3b3550"
-    ctx.fillRect(0, -GROUND_Z, WIDTH, GROUND_Z - PANEL_TOP_Z)
-    ctx.fillStyle = "#1d1833"
+    ctx.fillRect(0, -GROUND_Z + 8, WIDTH, GROUND_Z - PANEL_TOP_Z - 8)
+    ctx.fillStyle = "#e8d77a"
+    for (let x = 10; x < WIDTH; x += 48) ctx.fillRect(x, -GROUND_Z + 18, 24, 3)
+    const panel = ctx.createLinearGradient(0, -PANEL_TOP_Z, 0, 0)
+    panel.addColorStop(0, "#241d40")
+    panel.addColorStop(1, "#130f24")
+    ctx.fillStyle = panel
     ctx.fillRect(0, -PANEL_TOP_Z, WIDTH, PANEL_TOP_Z)
+    ctx.fillStyle = "#3a3160"
+    ctx.fillRect(0, -PANEL_TOP_Z, WIDTH, 2)
   },
 }
 
@@ -124,8 +145,13 @@ export const Person = {
     const game = api.getEntity("game")
     if (entity.hidden || game.state === "title") return
     const stage = lifeStage(game.life?.age ?? 18)
+    // soft shadow
+    ctx.fillStyle = "rgba(0,0,0,0.25)"
+    ctx.beginPath()
+    ctx.ellipse(0, -2, 18, 4, 0, 0, Math.PI * 2)
+    ctx.fill()
     renderPixelSprite(
-      { ...entity, sprite: "person", scale: stage === "young" ? 3 : 4, colors: HAIR_BY_STAGE[stage], opacity: entity.dead ? 0.5 : 1 },
+      { ...entity, sprite: `person-${stage}`, scale: stage === "young" ? 3.5 : 4, colors: HAIR_BY_STAGE[stage], opacity: entity.dead ? 0.5 : 1 },
       ctx,
     )
   },
