@@ -1,6 +1,7 @@
 // Four fixed card slots (card0..card3). Each draws game.life.hand[slot].
 // Unknown cards show "???" — the reincarnation hook.
 import { CARDS_BY_ID } from "@/data/cards.js"
+import { CARD_SKILLS, SKILLS } from "@/data/skills.js"
 import { SCENES } from "@/data/scenes.js"
 import { sceneForCard } from "@/logic/scenes.js"
 import { PICKS_PER_TURN } from "@/logic/life.js"
@@ -8,6 +9,28 @@ import { CARD_H, CARD_W, CARD_XS, CARD_Z, PLACE_COLORS } from "@/layout.js"
 
 import { asciiBox, effectLines, fitSize, glowText, NEON, setHover, STAT_STYLE, text, textWidth, wrapText } from "./draw.js"
 import { skillGate } from "./hover.js"
+import { cardConnectionOdds, formatChance, PINK, skillsMenuOpen } from "./skills-menu.js"
+
+const SOCIAL_TIP = "Chance to meet someone — higher Charisma, better odds"
+
+/** Draws coloured pieces on one centred line, shrinking the font until they fit. */
+function drawSegments(ctx, segments, y, maxWidth) {
+  const GAP = 6
+  let size = 11
+  const widthAt = (s) => segments.reduce((sum, seg) => sum + textWidth(ctx, seg.value, { size: s, weight: seg.weight }), 0) + GAP * (segments.length - 1)
+  while (size > 8 && widthAt(size) > maxWidth) size--
+  let x = -widthAt(size) / 2
+  for (const seg of segments) {
+    text(ctx, seg.value, x, y, { size, weight: seg.weight, color: seg.color })
+    x += textWidth(ctx, seg.value, { size, weight: seg.weight }) + GAP
+  }
+}
+
+function teachesLabel(cardId) {
+  const skillId = CARD_SKILLS[cardId]
+  if (!skillId) return null
+  return `teaches ${(SKILLS.find((s) => s.id === skillId)?.name ?? skillId).toUpperCase()}`
+}
 
 const FRAME_IDLE = "rgba(150,140,210,0.7)"
 const FRAME_HOT = "#9ff8fb" // brighter than NEON.cyan so the hovered card pops
@@ -41,12 +64,13 @@ function scramble(time, slot) {
 
 export const Card = {
   mouseMove(entity, position) {
-    entity.hover = isInside(entity, position)
+    entity.inside = isInside(entity, position)
   },
 
   mouseClick(entity, position, api) {
     const game = api.getEntity("game")
-    if (game.state !== "life" || !isInside(entity, position)) return
+    // the skills menu covers the cards and swallows clicks while it is open
+    if (game.state !== "life" || skillsMenuOpen(api) || !isInside(entity, position)) return
     const cardId = cardIn(entity, game)
     // a card whose skill requirement isn't met can't be chosen (pickCard would refuse it anyway)
     if (cardId && skillGate(CARDS_BY_ID[cardId], game.life)?.met !== false) api.notify("cardPick", cardId)
@@ -59,6 +83,7 @@ export const Card = {
   update(entity, dt, api) {
     const game = api.getEntity("game")
     const id = game.state === "life" ? cardIn(entity, game) : null
+    entity.hover = Boolean(entity.inside) && !skillsMenuOpen(api)
 
     // A new card in this slot → deal it in, staggered by slot.
     if (id !== entity.cardId) {
@@ -127,17 +152,14 @@ export const Card = {
     const nameSize = fitSize(ctx, card.name.toUpperCase(), CARD_W - 24, { size: 15, min: 10, weight: "bold" })
     glowText(ctx, card.name.toUpperCase(), 0, top + 19, { size: nameSize, weight: "bold", align: "center", baseline: "middle", color: "#fff", glow: PLACE_COLORS[card.place], blur: 8 })
     const place = `> ${SCENES[sceneForCard(card)].label.toUpperCase()}`
-    if (gate) {
-      // location and skill requirement share the line: "> OFFICE  [REQ SKL 2 ✓]"
-      const tag = `[${gate.tag}${gate.met ? " ✓" : ""}]`
-      const pw = textWidth(ctx, place, { size: 11 })
-      const tw = textWidth(ctx, tag, { size: 11, weight: "bold" })
-      const x0 = -(pw + 8 + tw) / 2
-      text(ctx, place, x0, top + 38, { size: 11, color: NEON.cyan })
-      text(ctx, tag, x0 + pw + 8, top + 38, { size: 11, weight: "bold", color: gate.met ? STAT_STYLE.skill.color : NEON.red })
-    } else {
-      text(ctx, place, 0, top + 38, { size: 11, align: "center", color: NEON.cyan })
-    }
+    // location, skill requirement and what it teaches share one line:
+    // "> OFFICE  [REQ SKL 2 ✓]  teaches STUDY" (what it teaches stays hidden until remembered)
+    const segments = [{ value: place, color: NEON.cyan }]
+    if (gate) segments.push({ value: `[${gate.tag}${gate.met ? " ✓" : ""}]`, weight: "bold", color: gate.met ? STAT_STYLE.skill.color : NEON.red })
+    const teaches = known ? teachesLabel(card.id) : null
+    if (teaches) segments.push({ value: teaches, color: "rgba(138,180,255,0.85)" })
+    drawSegments(ctx, segments, top + 38, CARD_W - 20)
+    const social = cardConnectionOdds(game.life, card.id)
 
     if (known) {
       effectLines(card.effects).forEach(({ stat, n, label }, i) => {
@@ -190,7 +212,27 @@ export const Card = {
       glowText(ctx, badge, 0, top + CARD_H / 2, { size: 14, weight: "bold", align: "center", baseline: "middle", color: STAT_STYLE.skill.color, blur: 8 })
     }
 
-    if (entity.hover && gate && !picked) {
+    const gateTip = entity.hover && gate && !picked
+    if (social.possible && !gateTip) {
+      // social card: a small pink odds tag cut into the top-left of the frame
+      const tag = social.chance == null ? "[♥]" : `[♥ ${formatChance(social.chance)}]`
+      const tw = textWidth(ctx, tag, { size: 11, weight: "bold" }) + 6
+      ctx.fillStyle = "#04040a"
+      ctx.fillRect(box.x + 8, box.y - 8, tw, 16)
+      glowText(ctx, tag, box.x + 11, box.y, { size: 11, weight: "bold", baseline: "middle", color: PINK, blur: entity.hover ? 12 : 6 })
+    }
+
+    if (entity.hover && social.possible && !picked) {
+      // hover explains the ♥ tag in a small box above the card
+      const lines = wrapText(ctx, SOCIAL_TIP, CARD_W + 20, { size: 11, maxLines: 2 })
+      const w = Math.max(...lines.map((line) => textWidth(ctx, line, { size: 11 }))) + 30
+      const h = lines.length * 14 + 14
+      const y = box.y - 16 - h
+      asciiBox(ctx, -w / 2, y, w, h, { color: PINK, fill: "rgba(4,4,10,0.94)", size: 12, glow: 8 })
+      lines.forEach((line, i) => text(ctx, line, 0, y + 14 + i * 14, { size: 11, align: "center", baseline: "middle", color: NEON.ink }))
+    }
+
+    if (gateTip) {
       // hover explains the requirement, cut into the top edge of the frame
       const why = `[ ${gate.explain} ]`
       const size = fitSize(ctx, why, CARD_W - 12, { size: 11, min: 8, weight: "bold" })
@@ -211,6 +253,7 @@ export function createCard(slot) {
     position: [CARD_XS[slot], 0, CARD_Z],
     layer: 5,
     hover: false,
+    inside: false,
     cardId: null,
     dealTime: 0,
     lift: 0,

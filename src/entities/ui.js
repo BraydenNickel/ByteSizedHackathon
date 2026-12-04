@@ -6,6 +6,7 @@ import { EVENTS } from "@/data/events.js"
 import { SCENES } from "@/data/scenes.js"
 import { TUNING } from "@/data/tuning.js"
 import { PICKS_PER_TURN } from "@/logic/life.js"
+import { ENDINGS } from "@/logic/codex.js"
 import { journalProgress } from "@/logic/memory.js"
 import { HEIGHT, PANEL_TOP_Z, WIDTH } from "@/layout.js"
 import { drawFrame } from "@/sprites/render-pixel-sprite.js"
@@ -14,11 +15,12 @@ import { SPRITES } from "@/sprites/registry.js"
 import { CODEX_BUTTON } from "./codex.js"
 import { asciiArt, asciiBar, asciiBox, asciiRule, cellWidth, fitSize, glowText, NEON, setHover, STAT_STYLE, text, textWidth } from "./draw.js"
 import { DEAD_CLICK_DELAY } from "./game-flow.js"
-import { inRect, SHOP_BOX, SHOP_INFO_Y, shopItemAt, shopItemEffect, shopItemRect, shopItemStatus, toastIndexAt } from "./hover.js"
+import { HUD_CONNECTIONS, HUD_SKILLS_BUTTON, inRect, SHOP_BOX, SHOP_INFO_Y, shopItemAt, shopItemEffect, shopItemRect, shopItemStatus, toastIndexAt } from "./hover.js"
 import { CUT_SECONDS, TITLE_CARD_SECONDS } from "./scene.js"
+import { connectionGoal, contactName, lifeConnections, PINK, skillBreakdown, skillsMenuOpen } from "./skills-menu.js"
 import { lifeStage } from "./world.js"
 
-const ENDING_COUNT = 4
+const ENDING_COUNT = ENDINGS.length
 const TOTAL_MEMORIES = CARDS.length + EVENTS.length + ENDING_COUNT
 const journal = (save) => journalProgress(save, CARDS.length + EVENTS.length, ENDING_COUNT)
 const DELTA_SECONDS = 1.6
@@ -42,14 +44,51 @@ const STATS = [
 ]
 
 // Hover areas (screen space) and the tooltip each one shows.
+const SKILLS_LABEL = "[ SKILLS (S) ]"
+const HEART_SECONDS = 0.9
+const SKILL_PULSE_SECONDS = 1.6
 const HUD_TIPS = [
+  // listed before the stat columns they sit inside, so they win the hit-test
+  { key: "connections", rect: HUD_CONNECTIONS, color: PINK, tip: `Connections — meet ${connectionGoal()} people for the Well Connected ending` },
+  { key: "skillsButton", rect: HUD_SKILLS_BUTTON, color: STAT_STYLE.skill.color, tip: "Skills — what you've learned, card unlocks and connections" },
   { key: "life", rect: [8, 0, 150, HUD_H], color: NEON.magenta, tip: "Life # and age — each turn spends years" },
   { key: "health", rect: [164, 0, 150, HUD_H], color: STAT_STYLE.health.color, tip: "Health — at 0 your life ends" },
-  { key: "happiness", rect: [329, 0, 150, HUD_H], color: STAT_STYLE.happiness.color, tip: "Joy — your happiness; adds to life score" },
+  { key: "happiness", rect: [329, 0, 150, HUD_H], color: STAT_STYLE.happiness.color, tip: "Charisma — your joy. Happier people make more connections" },
   { key: "money", rect: [494, 0, 150, HUD_H], color: STAT_STYLE.money.color, tip: "Money — pays for choices; adds to life score" },
   { key: "skill", rect: [659, 0, 120, HUD_H], color: STAT_STYLE.skill.color, tip: "Skill — unlocks choices; adds to life score" },
   { key: "memory", rect: [WIDTH - 140, 0, 132, HUD_H], color: NEON.magenta, tip: "Memories — choices you remember across lives (journal %)" },
 ]
+
+// "♥ 3/8" beside the CHA bar; a small heart burst when someone new is met.
+function renderConnections(ctx, entity, life) {
+  const [x] = HUD_CONNECTIONS
+  const goal = connectionGoal()
+  const met = lifeConnections(life).length
+  const p = (entity.heartTime ?? 0) / HEART_SECONDS // 1 → 0
+  glowText(ctx, `♥ ${met}/${goal}`, x + 4, 30, { size: 12, weight: "bold", color: p > 0 || met >= goal ? "#ffd1e6" : PINK, glow: PINK, blur: 6 + p * 18 })
+  if (p <= 0) return
+  ctx.save()
+  ctx.globalAlpha = p
+  for (let k = 0; k < 6; k++) {
+    const angle = (k / 6) * Math.PI * 2 - Math.PI / 2
+    const dist = 6 + (1 - p) * 22
+    text(ctx, "♥", x + 20 + Math.cos(angle) * dist, 36 + Math.sin(angle) * dist, { size: 10, align: "center", baseline: "middle", color: PINK })
+  }
+  ctx.restore()
+}
+
+// [ SKILLS (S) ] under the SKL number; pulses for a moment after a skill is learned.
+function renderSkillsButton(ctx, entity, hot) {
+  const [x] = HUD_SKILLS_BUTTON
+  const color = STAT_STYLE.skill.color
+  const pulse = entity.skillPulse ?? 0
+  const lit = pulse > 0 && Math.sin(pulse * 14) > -0.2
+  if (hot || lit) {
+    glowText(ctx, SKILLS_LABEL, x + 4, 30, { size: 12, weight: "bold", color: hot ? NEON.ink : "#d6e4ff", glow: color, blur: hot ? 14 : 10 + pulse * 6 })
+  } else {
+    text(ctx, SKILLS_LABEL, x + 4, 30, { size: 12, weight: "bold", color })
+  }
+}
 
 function renderHudTip(ctx, { rect, color, tip }) {
   const [x, y, w, h] = rect
@@ -75,9 +114,21 @@ export const Hud = {
     entity.deltaTimer = DELTA_SECONDS
   },
 
+  connectionMade(entity) {
+    entity.heartTime = HEART_SECONDS
+  },
+
+  skillLearned(entity) {
+    entity.skillPulse = SKILL_PULSE_SECONDS
+  },
+
   update(entity, dt, api) {
     entity.time += dt
     if (entity.deltaTimer > 0) entity.deltaTimer -= dt
+    entity.heartTime = Math.max(0, (entity.heartTime ?? 0) - dt)
+    entity.skillPulse = Math.max(0, (entity.skillPulse ?? 0) - dt)
+    const state = api.getEntity("game").state
+    setHover("hud", state === "life" && !skillsMenuOpen(api) && inRect(HUD_SKILLS_BUTTON, entity.mouse))
     // Bars ease toward the real value instead of jumping.
     const life = api.getEntity("game").life
     if (!life) return
@@ -95,7 +146,7 @@ export const Hud = {
     ctx.fillStyle = "rgba(4,4,10,0.88)"
     ctx.fillRect(0, 0, WIDTH, HUD_H)
     asciiRule(ctx, -4, HUD_H, WIDTH + 8, { char: "-", size: 13, color: "rgba(92,225,230,0.6)", glow: 6 })
-    const tip = game.state === "life" ? HUD_TIPS.find(({ rect }) => inRect(rect, entity.mouse)) : null
+    const tip = game.state === "life" && !skillsMenuOpen(api) ? HUD_TIPS.find(({ rect }) => inRect(rect, entity.mouse)) : null
 
     glowText(ctx, `LIFE #${life.lifeNumber}`, 16, 8, { size: 16, weight: "bold", color: NEON.magenta, blur: 10 })
     text(ctx, `AGE ${life.age}`, 16, 29, { size: 13, weight: "bold", color: NEON.ink })
@@ -119,6 +170,9 @@ export const Hud = {
         ctx.restore()
       }
     })
+
+    renderConnections(ctx, entity, life)
+    renderSkillsButton(ctx, entity, tip?.key === "skillsButton")
 
     // memory counter as a character bar
     const right = WIDTH - 16
@@ -440,6 +494,7 @@ function renderDeath(ctx, game, time, hover = {}) {
     "old-age": "You passed peacefully of old age.",
     millionaire: "You built a fortune before your time ran out.",
     "early-death": "Your life ended unexpectedly.",
+    "well-connected": "Surrounded by people who knew you.",
   }[life.ending] ?? "Your life came to a close."
   const report = game.report ?? {}
   const goals = life.completedAmbitions.map((id) => life.ambitions.find((item) => item.id === id)?.name).filter(Boolean)
@@ -447,7 +502,9 @@ function renderDeath(ctx, game, time, hover = {}) {
 
   const ending = game.ending
   if (ending) {
-    glowText(ctx, `-=[ ENDING: ${ending.title.toUpperCase()} ]=-`, cx, top, { size: 15, weight: "bold", align: "center", color: NEON.cyan, blur: 12 })
+    const connected = life.ending === "well-connected"
+    const header = connected ? `-=[ ♥ ENDING: ${ending.title.toUpperCase()} ♥ ]=-` : `-=[ ENDING: ${ending.title.toUpperCase()} ]=-`
+    glowText(ctx, header, cx, top, { size: 15, weight: "bold", align: "center", color: connected ? PINK : NEON.cyan, blur: 12 })
   }
 
   renderTombstone(ctx, cx, top + 20, life)
@@ -467,20 +524,28 @@ function renderDeath(ctx, game, time, hover = {}) {
 
   const stats = ["money", "happiness", "skill"].map((key) => `${STAT_STYLE[key].icon} ${life[key]}`).join("    ")
   text(ctx, stats, cx, top + 248, { size: 17, weight: "bold", align: "center", color: NEON.ink })
+  const skillLine = `SKILLS: ${skillBreakdown(life) || "none learned"}`
+  text(ctx, skillLine, cx, top + 272, { size: fitSize(ctx, skillLine, 720, { size: 13, min: 10 }), align: "center", color: STAT_STYLE.skill.color })
+  const people = lifeConnections(life)
+  const friends = people.slice(0, 8).map((c) => contactName(c.id))
+  const peopleLine = people.length
+    ? `♥ ${people.length}/${connectionGoal()} CONNECTIONS: ${friends.join(", ")}${people.length > 8 ? ", …" : ""}`
+    : `♥ 0/${connectionGoal()} CONNECTIONS -- no one met this life`
+  text(ctx, peopleLine, cx, top + 292, { size: fitSize(ctx, peopleLine, 720, { size: 13, min: 9 }), align: "center", color: PINK })
   const trophies = names.length ? `ACHIEVED: ${names.join(" | ")}` : "No achievements this time."
-  text(ctx, trophies, cx, top + 274, { size: fitSize(ctx, trophies, 720, { size: 14, min: 10 }), align: "center", color: NEON.amber })
+  text(ctx, trophies, cx, top + 314, { size: fitSize(ctx, trophies, 720, { size: 14, min: 10 }), align: "center", color: NEON.amber })
   const legacy = `Legacy: age ${report.agePoints ?? 0} | stats ${report.statPoints ?? 0} | discoveries ${report.discoveryPoints ?? 0} | goals ${report.ambitionPoints ?? 0}`
-  text(ctx, legacy, cx, top + 295, { size: fitSize(ctx, legacy, 720, { size: 12, min: 10 }), align: "center", color: NEON.dim })
+  text(ctx, legacy, cx, top + 335, { size: fitSize(ctx, legacy, 720, { size: 12, min: 10 }), align: "center", color: NEON.dim })
 
   const memories = `✦ ${game.learnedThisLife} new memories | Journal ${journal(game.save)}%${goals.length ? ` | Goals: ${goals.join(", ")}` : ""}`
   const memSize = fitSize(ctx, memories, 680, { size: 17, min: 11, weight: "bold" })
   const memW = Math.min(textWidth(ctx, memories, { size: memSize, weight: "bold" }) + 60, 740)
-  asciiBox(ctx, cx - memW / 2, top + 318, memW, 52, { color: "rgba(200,107,255,0.75)", fill: "rgba(4,4,10,0.85)", size: 13, glow: 6, title: "JOURNAL" })
-  glowText(ctx, memories, cx, top + 345, { size: memSize, weight: "bold", align: "center", baseline: "middle", color: NEON.magenta, blur: 8 })
+  asciiBox(ctx, cx - memW / 2, top + 356, memW, 52, { color: "rgba(200,107,255,0.75)", fill: "rgba(4,4,10,0.85)", size: 13, glow: 6, title: "JOURNAL" })
+  glowText(ctx, memories, cx, top + 383, { size: memSize, weight: "bold", align: "center", baseline: "middle", color: NEON.magenta, blur: 8 })
 
   if (game.deadTime >= DEAD_CLICK_DELAY) {
     ctx.globalAlpha = 1
-    renderCta(ctx, "> CLICK TO REINCARNATE", cx, top + 402, time, { hot: hover.cta, size: 24, alpha: fade })
+    renderCta(ctx, "> CLICK TO REINCARNATE", cx, top + 440, time, { hot: hover.cta, size: 24, alpha: fade })
   }
   ctx.restore()
 }

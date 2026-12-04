@@ -20,7 +20,7 @@ export const NEON = {
 // One label per stat, used everywhere a stat is shown (HUD, cards, toasts, floaters).
 export const STAT_STYLE = {
   health: { icon: "HP", color: NEON.red },
-  happiness: { icon: "JOY", color: NEON.green },
+  happiness: { icon: "CHA", color: NEON.green },
   money: { icon: "$", color: NEON.amber },
   skill: { icon: "SKL", color: NEON.blue },
 }
