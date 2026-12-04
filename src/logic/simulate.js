@@ -56,8 +56,9 @@ export function simulateLives(count, rng, options = {}) {
   }
   return {
     count,
-    age: stats(ages, 60, 100),
-    score: stats(scores, 200, 350),
+    // A1 targets: a typical life lasts 60–90 years and scores 150–300 (docs/balance-targets.md).
+    age: stats(ages, 60, 90),
+    score: stats(scores, 150, 300),
     endings,
     picks,
   }
