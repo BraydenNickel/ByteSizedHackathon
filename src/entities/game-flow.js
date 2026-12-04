@@ -17,10 +17,8 @@ import { SKILLS } from "@/data/skills.js"
 import { beginTrace, endTrace, log, setLogContext } from "@/logic/logger.js"
 
 import { CODEX_BUTTON, hits } from "./codex.js"
-import { formatEffects } from "./draw.js"
-import { MENU_BUTTON, MENU_BOX, MENU_RESTART, MENU_RESET, MENU_CONFIRM, MENU_CANCEL, inRect, shopItemAt } from "./hover.js"
 import { formatEffects, STAT_STYLE } from "./draw.js"
-import { shopItemAt } from "./hover.js"
+import { inRect, MENU_BOX, MENU_BUTTON, MENU_CANCEL, MENU_CONFIRM, MENU_RESET, MENU_RESTART, shopItemAt } from "./hover.js"
 
 export const TURN_PAUSE = 1.4
 export const REBORN_SECONDS = 2.5
