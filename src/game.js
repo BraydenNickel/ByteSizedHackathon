@@ -7,8 +7,11 @@ import { loadSave } from "@/logic/memory.js"
 import { GROUND_Z, HEIGHT, PLACE_X, WIDTH } from "@/layout.js"
 
 import { Card, createCard } from "./entities/card.js"
+import { Codex, createCodex } from "./entities/codex.js"
 import { Camera, createCamera, createDrifter, createProp, Drifter, Effects, Floaters, Particles, Prop } from "./entities/effects.js"
 import { Game, REBORN_SECONDS } from "./entities/game-flow.js"
+import { createSound, Sound } from "./entities/sound.js"
+import { createTap, Tap } from "./entities/tap.js"
 import { Hud, Overlay, Toasts } from "./entities/ui.js"
 import { Background, createPlace, Person, Place, Soul } from "./entities/world.js"
 
@@ -31,6 +34,9 @@ export function createConfig(storage = globalThis.localStorage) {
       Prop,
       Drifter,
       Keyboard: [keyboard()],
+      Codex,
+      Sound,
+      Tap,
     },
 
     entities: {
@@ -101,6 +107,9 @@ export function createConfig(storage = globalThis.localStorage) {
       hud: { type: "Hud", position: [0, 0, HEIGHT], delta: {}, deltaTimer: 0, shown: {}, time: 0, layer: 8 },
       toasts: { type: "Toasts", position: [WIDTH / 2, 0, HEIGHT - 54], items: [], layer: 9 },
       overlay: { type: "Overlay", position: [0, 0, 0], time: 0, layer: 10 },
+      codex: createCodex(),
+      sound: createSound(),
+      tap: createTap(),
     },
   }
 }

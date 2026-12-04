@@ -8,6 +8,7 @@ import { EVENTS, EVENTS_BY_ID } from "@/data/events.js"
 import { applyAmbitions, applyEffects, awardAchievements, createLife, drawHand, endTurn, endingForLife, lifeScore, pickCard, PICKS_PER_TURN } from "@/logic/life.js"
 import { calculateLegacyReport, isKnown, journalProgress, recordEnding, remember, spendLegacy, writeSave } from "@/logic/memory.js"
 
+import { CODEX_BUTTON, hits } from "./codex.js"
 import { formatEffects } from "./draw.js"
 
 export const TURN_PAUSE = 1.4
@@ -19,8 +20,13 @@ const storage = () => globalThis.localStorage
 export const Game = [
   fsm({
     title: {
-      mouseClick(entity, _, api) { beginLife(entity, api) },
+      mouseClick(entity, position, api) {
+        if (codexOpen(api)) api.notify("codexClick", position)
+        else if (hits(CODEX_BUTTON, position)) api.notify("codexOpen")
+        else beginLife(entity, api)
+      },
       keyboardKeyDown(entity, code, api) {
+        if (codexOpen(api)) return
         const index = Number(code.slice(-1)) - 1
         if (!/^Digit[1-6]$/.test(code)) return
         const item = TUNING.legacy.shop[index]
@@ -56,6 +62,12 @@ export const Game = [
         api.notify("personGo", card.place)
         if (life.picked.length >= PICKS_PER_TURN) entity.turnTimer = TURN_PAUSE
       },
+      // Keys 1–4 pick the card in that slot. (On the title screen 1–6 buy legacy items.)
+      keyboardKeyDown(entity, code, api) {
+        if (!/^Digit[1-4]$/.test(code)) return
+        const cardId = entity.life?.hand?.[Number(code.slice(-1)) - 1]
+        if (cardId) api.notify("cardPick", cardId)
+      },
       // DEV ONLY: press K to die now (for testing the death/reborn screens).
       keyboardKeyUp(entity, code, api) {
         if (!import.meta.env?.DEV || code !== "KeyK") return
@@ -85,6 +97,10 @@ export const Game = [
     },
   }),
 ]
+
+function codexOpen(api) {
+  return Boolean(api.getEntity("codex")?.open)
+}
 
 function beginLife(entity, api) {
   entity.save = { ...entity.save, lives: entity.save.lives + 1 }
