@@ -18,7 +18,7 @@ export const TUNING = {
   maxAge: 100,
   // Yearly death chance past oldAge = (age - oldAge + 1) * perYear * health factor,
   // where the factor is (100 - health) / healthFactorSpan, clamped to the range below.
-  oldAgeDeathChancePerYear: 0.0035, // was 0.0045 in the patch; eased so the age-100 win stays reachable
+  oldAgeDeathChancePerYear: 0.009, // raised from the patch's 0.0045 to offset gentler random events (smaller health hits)
   healthFactorSpan: 40,
   minHealthFactor: 0.15,
   maxHealthFactor: 2.5,
