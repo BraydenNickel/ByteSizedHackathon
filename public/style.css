@@ -15,7 +15,7 @@ canvas {
   max-height: 100vh;
   max-height: 100dvh;
   image-rendering: pixelated;
-  cursor: pointer;
+  cursor: default; /* hover code sets pointer on clickable things */
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
   -webkit-user-select: none;
