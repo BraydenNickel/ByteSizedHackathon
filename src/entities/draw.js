@@ -1,9 +1,12 @@
 // Small canvas helpers shared by render functions.
 // Inside a render, (0,0) is the entity's position and canvas y grows DOWN.
 
-export function text(ctx, value, x, y, { size = 16, color = "#fff", align = "left", weight = "normal", baseline = "top" } = {}) {
+export const SANS = '"Trebuchet MS", sans-serif'
+export const MONO = '"Cascadia Mono", Consolas, "Courier New", monospace' // matches the ASCII-art scenes
+
+export function text(ctx, value, x, y, { size = 16, color = "#fff", align = "left", weight = "normal", baseline = "top", font = SANS } = {}) {
   ctx.save()
-  ctx.font = `${weight} ${size}px "Trebuchet MS", sans-serif`
+  ctx.font = `${weight} ${size}px ${font}`
   ctx.fillStyle = color
   ctx.textAlign = align
   ctx.textBaseline = baseline
@@ -32,4 +35,12 @@ export function formatEffects(effects = {}) {
   return Object.entries(effects)
     .filter(([, n]) => n)
     .map(([stat, n]) => `${n > 0 ? "+" : ""}${n} ${icons[stat]}`)
+}
+
+export function textWidth(ctx, value, { size = 16, weight = "normal", font = SANS } = {}) {
+  ctx.save()
+  ctx.font = `${weight} ${size}px ${font}`
+  const width = ctx.measureText(value).width
+  ctx.restore()
+  return width
 }

@@ -1,10 +1,12 @@
 // Four fixed card slots (card0..card3). Each draws game.life.hand[slot].
 // Unknown cards show "???" — the reincarnation hook.
 import { CARDS_BY_ID } from "@/data/cards.js"
+import { SCENES } from "@/data/scenes.js"
+import { sceneForCard } from "@/logic/scenes.js"
 import { PICKS_PER_TURN } from "@/logic/life.js"
 import { CARD_H, CARD_W, CARD_XS, CARD_Z, COLORS, PLACE_COLORS } from "@/layout.js"
 
-import { formatEffects, roundRect, text } from "./draw.js"
+import { formatEffects, MONO, roundRect, text, textWidth } from "./draw.js"
 
 const STAT_COLOR = { "♥": COLORS.health, $: COLORS.money, "☺": COLORS.happiness, "★": COLORS.skill }
 const DEAL_SECONDS = 0.45
@@ -81,15 +83,18 @@ export const Card = {
 
     const left = -CARD_W / 2
     const top = -CARD_H / 2
-    const border = picked ? "#ffd86b" : entity.hover && !locked ? "#ffffff" : "#4a4170"
+    const border = picked ? "#ffd86b" : entity.hover && !locked ? "#5ce1e6" : "#3a3560"
 
     // drop shadow grows as the card lifts
     roundRect(ctx, left + 4, top + 6 + entity.lift * 0.4, CARD_W, CARD_H, 14, "rgba(0,0,0,0.35)")
-    roundRect(ctx, left, top, CARD_W, CARD_H, 14, "#2a2445", border)
+    roundRect(ctx, left, top, CARD_W, CARD_H, 14, "#11101c", border)
     roundRect(ctx, left, top, CARD_W, 34, [14, 14, 0, 0], PLACE_COLORS[card.place])
 
-    text(ctx, card.name, 0, top + 9, { size: 16, weight: "bold", align: "center", color: "#fff" })
-    text(ctx, card.place.toUpperCase(), 0, top + 42, { size: 11, align: "center", color: COLORS.dim })
+    // long names shrink to fit the header
+    let nameSize = 16
+    while (nameSize > 11 && textWidth(ctx, card.name, { size: nameSize, weight: "bold" }) > CARD_W - 16) nameSize--
+    text(ctx, card.name, 0, top + 17, { size: nameSize, weight: "bold", align: "center", baseline: "middle", color: "#fff" })
+    text(ctx, `▌ ${SCENES[sceneForCard(card)].label.toUpperCase()}`, 0, top + 42, { size: 11, font: MONO, align: "center", color: "#5ce1e6" })
 
     if (known) {
       formatEffects(card.effects).forEach((line, i) => {

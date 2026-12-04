@@ -134,6 +134,7 @@ function finishTurn(entity, api) {
     return
   }
   entity.life = { ...life, hand: drawHand(Math.random, CARDS, undefined, life, entity.save) }
+  api.notify("turnEnded", { age: entity.life.age })
 }
 
 function finishLife(entity, life, api) {

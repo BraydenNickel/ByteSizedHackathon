@@ -9,8 +9,11 @@ import { COLORS, HEIGHT, PANEL_TOP_Z, WIDTH } from "@/layout.js"
 import { drawFrame } from "@/sprites/render-pixel-sprite.js"
 import { SPRITES } from "@/sprites/registry.js"
 
-import { roundRect, text } from "./draw.js"
+import { SCENES } from "@/data/scenes.js"
+
+import { MONO, roundRect, text, textWidth } from "./draw.js"
 import { DEAD_CLICK_DELAY } from "./game-flow.js"
+import { CUT_SECONDS, TITLE_CARD_SECONDS } from "./scene.js"
 import { lifeStage } from "./world.js"
 
 const ENDING_COUNT = 4
@@ -132,9 +135,11 @@ export const Toasts = {
       ctx.save()
       ctx.globalAlpha = Math.min(ease, fadeOut)
       ctx.translate(0, i * 40 - (1 - ease) * 20)
-      roundRect(ctx, -230, 0, 460, 34, 10, "rgba(13,11,26,0.9)", item.color)
-      roundRect(ctx, -230, 0, 8, 34, [10, 0, 0, 10], item.color)
-      text(ctx, item.text, 4, 8, { size: 17, weight: "bold", align: "center", color: item.color })
+      const font = { size: 16, weight: "bold" }
+      const w = Math.min(Math.max(textWidth(ctx, item.text, font) + 48, 320), WIDTH - 40)
+      roundRect(ctx, -w / 2, 0, w, 34, 10, "rgba(4,4,10,0.88)", item.color)
+      roundRect(ctx, -w / 2, 0, 8, 34, [10, 0, 0, 10], item.color)
+      text(ctx, item.text, 4, 9, { ...font, align: "center", color: item.color })
       ctx.restore()
     })
   },
@@ -148,10 +153,53 @@ export const Overlay = {
 
   render(entity, ctx, api) {
     const game = api.getEntity("game")
+    if (game.state === "life") renderFilmText(ctx, api.getEntity("scene"))
     if (game.state === "title") renderTitle(ctx, game, entity.time)
-    if (game.state === "dead") renderDeath(ctx, game, entity.time)
+    if (game.state === "dead") renderDeath(ctx, { ...game, ending: api.getEntity("scene").ending }, entity.time)
     if (game.state === "reborn") renderReborn(ctx, game, entity.time)
   },
+}
+
+// Location tag (bottom-left), the choice as a subtitle (bottom-right), and
+// "Age N" title cards between turns — all fade in after a cut.
+function renderFilmText(ctx, scene) {
+  const appear = Math.min(Math.max((scene.cutTime - CUT_SECONDS * 0.5) / 0.4, 0), 1)
+  const y = -PANEL_TOP_Z - 42
+  if (scene.current && appear > 0) {
+    ctx.save()
+    ctx.globalAlpha = appear
+    const label = `▌ ${SCENES[scene.current].label.toUpperCase()}`
+    const w = textWidth(ctx, label, { size: 14, weight: "bold", font: MONO }) + 24
+    roundRect(ctx, 14, y, w, 28, 6, "rgba(4,4,10,0.75)", "rgba(92,225,230,0.6)")
+    text(ctx, label, 26, y + 7, { size: 14, weight: "bold", font: MONO, color: "#5ce1e6" })
+    if (scene.caption) {
+      const line = `${scene.caption.title} — “${scene.caption.text}”`
+      const cw = textWidth(ctx, line, { size: 14, font: MONO }) + 24
+      roundRect(ctx, WIDTH - 14 - cw, y, cw, 28, 6, "rgba(4,4,10,0.75)")
+      text(ctx, line, WIDTH - 26, y + 7, { size: 14, font: MONO, align: "right", color: COLORS.ink })
+    }
+    ctx.restore()
+  }
+
+  const card = scene.titleCard
+  if (!card || scene.titleTime >= TITLE_CARD_SECONDS) return
+  const t = scene.titleTime
+  const alpha = Math.min(t / 0.25, 1, (TITLE_CARD_SECONDS - t) / 0.5)
+  const cy = -HEIGHT + 196
+  ctx.save()
+  ctx.globalAlpha = alpha
+  const band = ctx.createLinearGradient(0, cy - 50, 0, cy + 70)
+  band.addColorStop(0, "rgba(0,0,0,0)")
+  band.addColorStop(0.5, "rgba(0,0,0,0.65)")
+  band.addColorStop(1, "rgba(0,0,0,0)")
+  ctx.fillStyle = band
+  ctx.fillRect(0, cy - 50, WIDTH, 120)
+  ctx.shadowColor = "#5ce1e6"
+  ctx.shadowBlur = 18
+  text(ctx, card.title, WIDTH / 2, cy - 22 + (1 - Math.min(t / 0.4, 1)) * 10, { size: 52, weight: "bold", font: MONO, align: "center", color: COLORS.ink })
+  ctx.shadowBlur = 0
+  if (card.subtitle) text(ctx, card.subtitle, WIDTH / 2, cy + 38, { size: 16, font: MONO, align: "center", color: "#5ce1e6" })
+  ctx.restore()
 }
 
 function renderReborn(ctx, game, time) {
@@ -180,7 +228,7 @@ function sprite(ctx, key, x, y, options) {
 }
 
 function renderTitle(ctx, game, time) {
-  dim(ctx)
+  dim(ctx, 0.55)
   const cx = WIDTH / 2
   const top = -HEIGHT
 
@@ -191,7 +239,7 @@ function renderTitle(ctx, game, time) {
   ctx.save()
   ctx.shadowColor = COLORS.memory
   ctx.shadowBlur = 24 + Math.sin(time * 2) * 8
-  text(ctx, "AGAIN", cx, top + 120, { size: 96, weight: "bold", align: "center", color: COLORS.ink })
+  text(ctx, "AGAIN", cx, top + 120, { size: 96, weight: "bold", font: MONO, align: "center", color: COLORS.ink })
   ctx.restore()
 
   text(ctx, "Live. Die. Remember.", cx, top + 228, { size: 26, align: "center", color: COLORS.memory })
@@ -220,7 +268,14 @@ function renderDeath(ctx, game, time) {
   const fade = Math.min(game.deadTime, 1)
   ctx.save()
   ctx.globalAlpha = fade
-  dim(ctx, 0.85)
+  dim(ctx, 0.45)
+  const column = ctx.createLinearGradient(WIDTH / 2 - 380, 0, WIDTH / 2 + 380, 0)
+  column.addColorStop(0, "rgba(4,4,10,0)")
+  column.addColorStop(0.2, "rgba(4,4,10,0.72)")
+  column.addColorStop(0.8, "rgba(4,4,10,0.72)")
+  column.addColorStop(1, "rgba(4,4,10,0)")
+  ctx.fillStyle = column
+  ctx.fillRect(WIDTH / 2 - 380, -HEIGHT, 760, HEIGHT)
 
   const cx = WIDTH / 2
   const top = -HEIGHT + 25
@@ -234,6 +289,15 @@ function renderDeath(ctx, game, time) {
   const report = game.report ?? {}
   const goals = life.completedAmbitions.map((id) => life.ambitions.find((item) => item.id === id)?.name).filter(Boolean)
   const names = life.achievements.map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.name).filter(Boolean)
+
+  const ending = game.ending
+  if (ending) {
+    ctx.save()
+    ctx.shadowColor = "#5ce1e6"
+    ctx.shadowBlur = 12
+    text(ctx, `— ENDING: ${ending.title.toUpperCase()} —`, cx, top + 4, { size: 15, weight: "bold", font: MONO, align: "center", color: "#5ce1e6" })
+    ctx.restore()
+  }
 
   // tombstone with the years carved in
   sprite(ctx, "tombstone", cx, top + 150, { scale: 9, time })

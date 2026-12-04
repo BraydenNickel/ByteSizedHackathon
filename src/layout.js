@@ -6,6 +6,7 @@ export const HEIGHT = 600
 
 export const GROUND_Z = 270 // top of the street the character walks on
 export const PANEL_TOP_Z = 240 // top of the card panel
+export const STAGE_X = WIDTH / 2 // where the person stands in every shot
 
 export const PLACE_X = {
   home: 110,

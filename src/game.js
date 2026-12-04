@@ -4,20 +4,21 @@ import { createKeyboardEntity, keyboard } from "@inglorious/engine/behaviors/inp
 import { createParticles } from "@inglorious/engine/behaviors/particles.js"
 
 import { loadSave } from "@/logic/memory.js"
-import { GROUND_Z, HEIGHT, PLACE_X, WIDTH } from "@/layout.js"
+import { GROUND_Z, HEIGHT, STAGE_X, WIDTH } from "@/layout.js"
 
 import { Card, createCard } from "./entities/card.js"
-import { Camera, createCamera, createDrifter, createProp, Drifter, Effects, Floaters, Particles, Prop } from "./entities/effects.js"
+import { Camera, createCamera, Effects, Floaters, Particles } from "./entities/effects.js"
 import { Game, REBORN_SECONDS } from "./entities/game-flow.js"
 import { Hud, Overlay, Toasts } from "./entities/ui.js"
-import { Background, createPlace, Person, Place, Soul } from "./entities/world.js"
+import { createScene, Scene } from "./entities/scene.js"
+import { Background, Person, Soul } from "./entities/world.js"
 
 export function createConfig(storage = globalThis.localStorage) {
   return {
     types: {
       Game,
+      Scene,
       Background,
-      Place,
       Person,
       Soul,
       Card,
@@ -28,8 +29,6 @@ export function createConfig(storage = globalThis.localStorage) {
       Effects,
       Camera,
       Floaters,
-      Prop,
-      Drifter,
       Keyboard: [keyboard()],
     },
 
@@ -51,47 +50,31 @@ export function createConfig(storage = globalThis.localStorage) {
         learnedThisLife: 0,
       },
 
+      scene: createScene(),
       background: { type: "Background", position: [0, 0, 0], layer: -10 },
       camera: createCamera(),
       keyboard: createKeyboardEntity(),
 
-      // ambient scenery
-      cloud1: createDrifter("cloud", 120, 500, 12, 5),
-      cloud2: createDrifter("cloud", 520, 445, 18, 4),
-      cloud3: createDrifter("cloud", 820, 480, 9, 6),
-      bird: createDrifter("bird", -60, 420, 70, 3),
-      tree1: createProp("tree", 200),
-      lamp1: createProp("lamp", 385),
-      tree2: createProp("tree", 575),
-      lamp2: createProp("lamp", 760),
-      tree3: createProp("tree", 940),
-
       // effects
-      smoke: createParticles({ id: "smoke", capacity: 64, size: [7, 7, 0], layer: 0.8 }),
       sparks: createParticles({ id: "sparks", capacity: 512, size: [6, 6, 0], layer: 7 }),
       effects: { type: "Effects", time: 0, smokeTimer: 0 },
       floaters: { type: "Floaters", position: [0, 0, 0], items: [], layer: 6 },
 
-      home: createPlace("home", "HOME"),
-      school: createPlace("school", "SCHOOL"),
-      office: createPlace("office", "OFFICE"),
-      gym: createPlace("gym", "GYM"),
-      bar: createPlace("bar", "BAR"),
-
       person: {
         type: "Person",
-        position: [PLACE_X.home, 0, GROUND_Z],
-        targetX: PLACE_X.home,
+        position: [STAGE_X, 0, GROUND_Z],
+        targetX: STAGE_X,
         pose: "idle",
         animTime: 0,
         happyTimer: 0,
         flip: false,
         arrived: true,
+        enterLeft: false,
         dead: false,
         hidden: false,
         layer: 2,
       },
-      soul: { type: "Soul", position: [PLACE_X.home, 0, GROUND_Z + 40], animTime: 0, layer: 3 },
+      soul: { type: "Soul", position: [STAGE_X, 0, GROUND_Z + 40], animTime: 0, layer: 3 },
 
       card0: createCard(0),
       card1: createCard(1),
