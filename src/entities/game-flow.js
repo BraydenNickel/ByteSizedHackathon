@@ -6,6 +6,7 @@ import { AMBITIONS, TUNING } from "@/data/tuning.js"
 import { CARDS, CARDS_BY_ID } from "@/data/cards.js"
 import { EVENTS, EVENTS_BY_ID } from "@/data/events.js"
 import { applyAmbitions, applyEffects, awardAchievements, createLife, drawHand, endTurn, endingForLife, lifeScore, pickCard, PICKS_PER_TURN } from "@/logic/life.js"
+import { demoHand } from "@/logic/demo.js"
 import { calculateLegacyReport, isKnown, journalProgress, recordEnding, remember, spendLegacy, writeSave } from "@/logic/memory.js"
 
 import { formatEffects } from "./draw.js"
@@ -14,7 +15,8 @@ export const TURN_PAUSE = 1.4
 export const REBORN_SECONDS = 2.5
 export const DEAD_CLICK_DELAY = 2 // long enough that a stray card click can't skip the death screen
 
-const storage = () => globalThis.localStorage
+// Demo runs never touch the player's real save.
+const storage = (entity) => entity.demo ? null : globalThis.localStorage
 
 export const Game = [
   fsm({
@@ -30,14 +32,14 @@ export const Game = [
           return
         }
         entity.save = result.save
-        writeSave(storage(), entity.save)
+        writeSave(storage(entity), entity.save)
         api.notify("toast", { text: `Purchased: ${item.name}`, color: "#ffd86b" })
       },
       legacySpend(entity, itemId, api) {
         const result = spendLegacy(entity.save, itemId)
         if (!result.purchased) return
         entity.save = result.save
-        writeSave(storage(), entity.save)
+        writeSave(storage(entity), entity.save)
         api.notify("toast", { text: `Legacy spent: ${itemId}`, color: "#ffd86b" })
       },
     },
@@ -56,9 +58,9 @@ export const Game = [
         api.notify("personGo", card.place)
         if (life.picked.length >= PICKS_PER_TURN) entity.turnTimer = TURN_PAUSE
       },
-      // DEV ONLY: press K to die now (for testing the death/reborn screens).
+      // DEV and ?demo only: press K to die now (death/reborn screens, live demos).
       keyboardKeyUp(entity, code, api) {
-        if (!import.meta.env?.DEV || code !== "KeyK") return
+        if (!(import.meta.env?.DEV || entity.demo) || code !== "KeyK") return
         entity.life = { ...entity.life, health: -100, picked: [] }
         finishTurn(entity, api)
       },
@@ -93,13 +95,15 @@ function beginLife(entity, api) {
     life = applyEffects(life, item.effects)
   }
   life.ambitions = sample(Math.random, AMBITIONS, 3)
-  life.hand = drawHand(Math.random, CARDS, undefined, life, entity.save)
+  life.hand = entity.demo
+    ? demoHand(Math.random, CARDS, life, entity.save)
+    : drawHand(Math.random, CARDS, undefined, life, entity.save)
   entity.life = life
   entity.learnedThisLife = 0
   entity.turnTimer = 0
   entity.report = null
   entity.state = "life"
-  writeSave(storage(), entity.save)
+  writeSave(storage(entity), entity.save)
   api.notify("toast", { text: `Background: ${life.backgroundName}`, color: "#c86bff" })
   api.notify("toast", { text: `Ambitions: ${life.ambitions.map((item) => item.name).join(" · ")}`, color: "#ffd86b" })
   api.notify("lifeStart")
@@ -162,7 +166,7 @@ function finishLife(entity, life, api) {
     legacyPoints: entity.save.legacyPoints + report.total,
     reports: [...entity.save.reports, { age: life.age, ending: life.ending, points: report.total }].slice(-100),
   }
-  writeSave(storage(), entity.save)
+  writeSave(storage(entity), entity.save)
   entity.deadTime = 0
   entity.state = "dead"
   api.notify("personDie")
@@ -173,7 +177,7 @@ function learn(entity, id, name, api) {
   if (!isNew) return
   entity.save = save
   entity.learnedThisLife += 1
-  writeSave(storage(), save)
+  writeSave(storage(entity), save)
   api.notify("toast", { text: `✦ New memory: ${name}`, color: "#c86bff" })
   api.notify("memoryLearned", { id, name })
 }

@@ -3,7 +3,8 @@
 import { createKeyboardEntity, keyboard } from "@inglorious/engine/behaviors/input/keyboard.js"
 import { createParticles } from "@inglorious/engine/behaviors/particles.js"
 
-import { loadSave } from "@/logic/memory.js"
+import { isDemo } from "@/logic/demo.js"
+import { emptySave, loadSave } from "@/logic/memory.js"
 import { GROUND_Z, HEIGHT, STAGE_X, WIDTH } from "@/layout.js"
 
 import { Card, createCard } from "./entities/card.js"
@@ -13,7 +14,7 @@ import { Hud, Overlay, Toasts } from "./entities/ui.js"
 import { createScene, Scene } from "./entities/scene.js"
 import { Background, Person, Soul } from "./entities/world.js"
 
-export function createConfig(storage = globalThis.localStorage) {
+export function createConfig(storage = globalThis.localStorage, demo = isDemo()) {
   return {
     types: {
       Game,
@@ -39,7 +40,8 @@ export function createConfig(storage = globalThis.localStorage) {
         backgroundColor: "#0d0b1a",
         pixelated: true,
         state: "title",
-        save: loadSave(storage),
+        demo,
+        save: demo ? emptySave() : loadSave(storage),
         life: null,
         turnTimer: 0,
         rebornTimer: 0,
