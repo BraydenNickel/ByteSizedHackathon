@@ -42,4 +42,4 @@ export const SCENES = {
   "ending-centenarian": { file: "ending-centenarian.webp", label: "Ending: Centenarian", floorY: 0.9 },
 }
 
-export const sceneUrl = (id) => `/scenes/${SCENES[id].file}`
+export const sceneUrl = (id) => `${import.meta.env.BASE_URL}scenes/${SCENES[id].file}`
