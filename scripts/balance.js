@@ -1,50 +1,20 @@
-import { CARDS, CARDS_BY_ID } from "../src/data/cards.js"
-import { EVENTS } from "../src/data/events.js"
-import { AMBITIONS, TUNING } from "../src/data/tuning.js"
-import { applyAmbitions, applyEffects, createLife, drawHand, endTurn, pickCard } from "../src/logic/life.js"
+// Balance report: `bun run balance [lives] [seed]`. Target: a life lasts 60–90 years and scores 150–300.
+import { seededRng, simulateLives } from "../src/logic/simulate.js"
 
-const LIFE_COUNT = 1000
-const pickCounts = Object.fromEntries(CARDS.map(({ id }) => [id, 0]))
-const endingCounts = {}
-const aliveByFortyMillionaires = new Set()
-let totalAge = 0
-let millionairesByForty = 0
-let millionaires = 0
+const count = Number(process.argv[2] ?? 2000)
+const seed = Number(process.argv[3] ?? 42)
+const report = simulateLives(count, seededRng(seed))
 
-for (let n = 1; n <= LIFE_COUNT; n++) {
-  let life = createLife(n)
-  life.ambitions = sample(AMBITIONS, 3)
-  life.hand = drawHand(Math.random, CARDS, undefined, life)
-  let triggeredByForty = false
-
-  while (life.alive) {
-    const choices = [...life.hand].sort(() => Math.random() - 0.5).slice(0, 2)
-    for (const id of choices) {
-      const next = pickCard(life, id, CARDS_BY_ID)
-      if (next === life) continue
-      life = next
-      pickCounts[id]++
-      if (life.age <= TUNING.millionaire.maxAge && life.money >= TUNING.millionaire.money) triggeredByForty = true
-    }
-    const turn = endTurn(life, Math.random, EVENTS)
-    life = applyAmbitions(turn.life)
-    if (life.ending === "millionaire") triggeredByForty = true
-    if (life.alive) life.hand = drawHand(Math.random, CARDS, undefined, life)
-  }
-
-  totalAge += life.age
-  endingCounts[life.ending] = (endingCounts[life.ending] ?? 0) + 1
-  if (triggeredByForty) millionairesByForty++
-  if (life.ending === "millionaire") millionaires++
+const line = (label, s, low, high) => {
+  const ok = s.median >= low && s.median <= high ? "OK " : "OFF"
+  console.log(`${ok} ${label.padEnd(6)} median ${String(s.median).padStart(5)}  mean ${s.mean.toFixed(1).padStart(7)}  ` +
+    `p10–p90 ${s.p10}–${s.p90}  in ${low}–${high}: ${(100 * s.inRange).toFixed(0)}%`)
 }
 
-console.log(`Lives: ${LIFE_COUNT}`)
-console.log(`Average age at death: ${(totalAge / LIFE_COUNT).toFixed(1)}`)
-console.log(`Endings: ${JSON.stringify(endingCounts)}`)
-console.log(`Choice picks: ${JSON.stringify(Object.fromEntries(Object.entries(pickCounts).sort((a, b) => b[1] - a[1])))}`)
-console.log(`Millionaire by age 40: ${millionairesByForty}/${LIFE_COUNT} (${(100 * millionairesByForty / LIFE_COUNT).toFixed(1)}%)`)
-console.log(`Millionaire ending: ${millionaires}/${LIFE_COUNT}`)
-
-function sample(items, n) {
-  return [...items].sort(() => Math.random() - 0.5).slice(0, n)
-}
+console.log(`Lives: ${count} (seed ${seed})`)
+line("Age", report.age, 60, 90)
+line("Score", report.score, 150, 300)
+console.log(`Endings: ${JSON.stringify(report.endings)}`)
+const picks = Object.entries(report.picks).sort((a, b) => b[1] - a[1])
+console.log(`Most picked: ${picks.slice(0, 5).map(([id, n]) => `${id} ${n}`).join(", ")}`)
+console.log(`Never picked: ${picks.filter(([, n]) => n === 0).map(([id]) => id).join(", ") || "none"}`)
