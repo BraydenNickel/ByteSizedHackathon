@@ -10,7 +10,7 @@ import { EVENTS } from "@/data/events.js"
 import { codexPages, codexTotals, turnPage } from "@/logic/codex.js"
 import { HEIGHT, PLACE_COLORS, WIDTH } from "@/layout.js"
 
-import { asciiBar, MONO, NEON, setHover, STAT_STYLE } from "./draw.js"
+import { asciiBar, formatEffects, MONO, NEON, setHover } from "./draw.js"
 
 const CELL_W = 9
 const CELL_H = 18
@@ -22,6 +22,7 @@ const ENTRY_W = 43
 const ENTRY_COLS = [5, 51]
 const ENTRY_ROW0 = 5
 const ENTRY_ROWS = 8 // per column
+const PER_PAGE = ENTRY_ROWS * ENTRY_COLS.length
 
 const BUTTON_LABEL = "[ ✦ MEMORIES (C) ]"
 const BUTTON_COL = GRID_COLS - BUTTON_LABEL.length - 1
@@ -41,7 +42,7 @@ const KIND_COLOR = { event: NEON.cyan, ending: NEON.amber }
 const FRAME = NEON.cyan
 const FAINT = "#3b3550"
 
-const pagesFor = (save) => codexPages(save, { cards: CARDS, events: EVENTS, bands: AGE_BANDS })
+const pagesFor = (save) => codexPages(save, { cards: CARDS, events: EVENTS, bands: AGE_BANDS, perPage: PER_PAGE })
 
 // Where entry i of a page sits on the grid: its first text row and column.
 function entrySlot(i) {
@@ -191,13 +192,11 @@ function glow(ctx, col, row, value, color) {
   ctx.restore()
 }
 
-// "+260$ -5CHA". A stat STAT_STYLE doesn't know yet (e.g. a new "connections")
-// falls back to its first three letters, so new content never breaks the codex.
+// The cards' own labels ("+260 $", "+6% $", "+3 CON"), so the codex always
+// matches them, including new stats and suffixes. Non-numeric values are flags.
 export function effectsText(effects = {}) {
-  return Object.entries(effects)
-    .filter(([, n]) => typeof n === "number" && n)
-    .map(([stat, n]) => `${n > 0 ? "+" : ""}${n}${STAT_STYLE[stat]?.icon ?? stat.slice(0, 3).toUpperCase()}`)
-    .join(" ")
+  const numeric = Object.fromEntries(Object.entries(effects).filter(([, n]) => typeof n === "number"))
+  return formatEffects(numeric).join("  ")
 }
 
 function rule(ctx, row, color) {
@@ -311,13 +310,17 @@ function renderEntry(ctx, entry, col, row) {
     return
   }
 
+  // Row 1: name + place. Row 2: the effects, which can run to ~36 characters
+  // ("+8% $  +10,000 $  -14 CHA  -4 CON"). The description lives in the footer
+  // on hover / tap, where it has the full width.
   const effects = effectsText(entry.effects)
   put(ctx, col, row, "[", FAINT)
   put(ctx, col + 1, row, "#", accent)
   put(ctx, col + 2, row, "]", FAINT)
-  put(ctx, col + 4, row, fit(entry.name, ENTRY_W - effects.length - 6), NEON.ink)
-  if (effects) put(ctx, col + ENTRY_W - effects.length, row, effects, NEON.amber)
-  put(ctx, col + 4, row + 1, fit(`${tag.toLowerCase()} - ${entry.text}`, ENTRY_W - 4), NEON.dim)
+  put(ctx, col + 4, row, fit(entry.name, ENTRY_W - tag.length - 7), NEON.ink)
+  put(ctx, col + ENTRY_W - tag.length - 2, row, `(${tag})`, FAINT)
+  if (effects) put(ctx, col + 4, row + 1, fit(effects, ENTRY_W - 4), NEON.amber)
+  else put(ctx, col + 4, row + 1, fit(entry.text, ENTRY_W - 4), NEON.dim)
 }
 
 export function createCodex() {

@@ -12,7 +12,9 @@ export const ENDINGS = [
 
 const BAND_TITLES = { young: "Young adult", adult: "Adult", midlife: "Midlife", elder: "Elder" }
 
-export function codexPages(save, { cards, events, bands, endings = ENDINGS }) {
+// perPage: how many entries a page can show. A longer section is split into
+// several pages titled "Adult 30–44 (1/2)", so no entry is ever hidden.
+export function codexPages(save, { cards, events, bands, endings = ENDINGS, perPage = 16 }) {
   const known = new Set(save.known ?? [])
   const seenEndings = new Set(save.endings ?? [])
   const entry = (item, kind, isKnown) => ({
@@ -39,8 +41,16 @@ export function codexPages(save, { cards, events, bands, endings = ENDINGS }) {
   }
 
   return [...cardPages, eventPage]
-    .filter((page) => page.entries.length)
+    .flatMap((page) => split(page, perPage))
     .map((page) => ({ ...page, known: page.entries.filter((e) => e.known).length }))
+}
+
+function split(page, perPage) {
+  const parts = Math.ceil(page.entries.length / perPage)
+  return Array.from({ length: parts }, (_, i) => ({
+    title: parts > 1 ? `${page.title} (${i + 1}/${parts})` : page.title,
+    entries: page.entries.slice(i * perPage, (i + 1) * perPage),
+  }))
 }
 
 export function codexTotals(pages) {
