@@ -8,7 +8,7 @@ import { CARDS, CARDS_BY_ID } from "@/data/cards.js"
 import { EVENTS, EVENTS_BY_ID } from "@/data/events.js"
 import { applyAmbitions, applyEffects, awardAchievements, createLife, drawHand, endTurn, endingForLife, getChoiceFilterReasons, lifeScore, pickCard, PICKS_PER_TURN } from "@/logic/life.js"
 import { demoHand } from "@/logic/demo.js"
-import { calculateLegacyReport, isKnown, journalProgress, recordEnding, remember, spendLegacy, writeSave } from "@/logic/memory.js"
+import { calculateLegacyReport, clearSave, emptySave, isKnown, journalProgress, recordEnding, remember, spendLegacy, writeSave } from "@/logic/memory.js"
 import { createSeededRandom } from "@/logic/rng.js"
 import { ENDINGS } from "@/logic/codex.js"
 import { rollConnection } from "@/logic/connections.js"
@@ -17,6 +17,8 @@ import { SKILLS } from "@/data/skills.js"
 import { beginTrace, endTrace, log, setLogContext } from "@/logic/logger.js"
 
 import { CODEX_BUTTON, hits } from "./codex.js"
+import { formatEffects } from "./draw.js"
+import { MENU_BUTTON, MENU_BOX, MENU_RESTART, MENU_RESET, MENU_CONFIRM, MENU_CANCEL, inRect, shopItemAt } from "./hover.js"
 import { formatEffects, STAT_STYLE } from "./draw.js"
 import { shopItemAt } from "./hover.js"
 
@@ -25,12 +27,13 @@ export const REBORN_SECONDS = 2.5
 export const DEAD_CLICK_DELAY = 2 // long enough that a stray card click can't skip the death screen
 
 // Demo runs never touch the player's real save.
-const storage = (entity) => entity.demo ? null : globalThis.localStorage
+const storage = (entity) => entity.demo ? null : entity.saveStorage ?? globalThis.localStorage
 
 export const Game = [
   fsm({
     title: {
       mouseClick(entity, position, api) {
+        if (handleMenuClick(entity, position, api)) return
         if (codexOpen(api)) api.notify("codexClick", position)
         else if (hits(CODEX_BUTTON, position)) api.notify("codexOpen")
         else {
@@ -54,8 +57,11 @@ export const Game = [
       },
     },
     life: {
+      mouseClick(entity, position, api) {
+        handleMenuClick(entity, position, api)
+      },
       cardPick(entity, cardId, api) {
-        if (entity.turnTimer > 0 || skillsOpen(api)) return
+        if (entity.menuOpen || entity.turnTimer > 0 || skillsOpen(api)) return
         const before = entity.life
         const life = pickCard(before, cardId, CARDS_BY_ID, entity.save)
         if (life === before) {
@@ -97,6 +103,7 @@ export const Game = [
         finishTurn(entity, api)
       },
       update(entity, dt, api) {
+        if (entity.menuOpen) return
         if (entity.turnTimer <= 0) return
         entity.turnTimer -= dt
         if (entity.turnTimer <= 0) finishTurn(entity, api)
@@ -104,7 +111,8 @@ export const Game = [
     },
     dead: {
       update(entity, dt) { entity.deadTime += dt },
-      mouseClick(entity, _, api) {
+      mouseClick(entity, position, api) {
+        if (handleMenuClick(entity, position, api)) return
         if (entity.deadTime < DEAD_CLICK_DELAY) return
         log("info", "sceneFlow", "Death scene ended", { from: "dead", to: "reborn", lifeNumber: entity.life?.lifeNumber, elapsedMs: entity.deadSceneStartedAt == null ? null : now() - entity.deadSceneStartedAt, montage: "none; no montage assets are configured" })
         entity.state = "reborn"
@@ -114,7 +122,11 @@ export const Game = [
       },
     },
     reborn: {
+      mouseClick(entity, position, api) {
+        handleMenuClick(entity, position, api)
+      },
       update(entity, dt, api) {
+        if (entity.menuOpen) return
         entity.rebornTimer -= dt
         if (entity.rebornTimer <= 0) {
           log("info", "sceneFlow", "Rebirth scene ended", { from: "reborn", to: "life", elapsedMs: entity.rebornSceneStartedAt == null ? null : now() - entity.rebornSceneStartedAt, montage: "none; no montage assets are configured" })
@@ -124,6 +136,47 @@ export const Game = [
     },
   }),
 ]
+
+function handleMenuClick(entity, position, api) {
+  if (!entity.menuOpen) {
+    if (!inRect(MENU_BUTTON, position)) return false
+    entity.menuOpen = true
+    entity.menuConfirm = false
+    return true
+  }
+
+  if (!inRect(MENU_BOX, position)) {
+    entity.menuOpen = false
+    entity.menuConfirm = false
+    return true
+  }
+
+  if (entity.menuConfirm) {
+    if (inRect(MENU_CONFIRM, position)) {
+      entity.save = emptySave()
+      clearSave(storage(entity))
+      entity.life = null
+      entity.report = null
+      entity.menuOpen = false
+      entity.menuConfirm = false
+      entity.state = "title"
+      api.notify("codexClose")
+      api.notify("reincarnate")
+    } else if (inRect(MENU_CANCEL, position)) {
+      entity.menuConfirm = false
+    }
+    return true
+  }
+
+  if (inRect(MENU_RESTART, position)) {
+    entity.menuOpen = false
+    entity.menuConfirm = false
+    beginLife(entity, api)
+  } else if (inRect(MENU_RESET, position)) {
+    entity.menuConfirm = true
+  }
+  return true
+}
 
 /**
  * Pure: try to buy legacy shop item `index` (0-based, the same order as keys 1–6).
@@ -226,6 +279,7 @@ function finishTurn(entity, api) {
     api.notify("toast", { text: `🏆 ${a.name}  +25`, color: "#ffd86b" })
     api.notify("achievement", a.id)
   })
+
   const completedNow = life.completedAmbitions.filter((id) => !before.completedAmbitions.includes(id))
   for (const ambition of life.ambitions) {
     log("debug", "ambitions", "Ambition progress", { id: ambition.id, complete: life.completedAmbitions.includes(ambition.id), age: life.age, health: life.health, money: life.money, happiness: life.happiness, skill: life.skill, discoveries: life.discoveries.length })
