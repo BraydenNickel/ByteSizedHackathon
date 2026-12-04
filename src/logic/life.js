@@ -1,6 +1,8 @@
 // Pure rules for one life. All balance values live in src/data/tuning.js.
 import { AGE_BANDS, CARDS } from "../data/cards.js"
 import { BACKGROUNDS, TUNING } from "../data/tuning.js"
+import { DEV_LOG_CONFIG } from "../data/dev-logging.js"
+import { log, setLogContext } from "./logger.js"
 
 export const START = TUNING.start
 export const YEARS_PER_TURN = 4 // retained for callers migrating from fixed-year turns
@@ -15,53 +17,113 @@ export function createLife(lifeNumber, rng = Math.random, save = null) {
   const background = randomItem(rng, BACKGROUNDS)
   let life = {
     lifeNumber, ...START, age: START.age,
-    hand: [], picked: [], achievements: [], log: [], discoveries: [],
+    hand: [], picked: [], achievements: [], log: [], discoveries: [], timeline: [], turnChoices: [],
     flags: Object.fromEntries(FLAGS.map((flag) => [flag, false])),
     lastPicked: {}, oncePicked: [], turnYears: 0, ending: null, alive: true,
     background: background.id, backgroundName: background.name,
     ambitions: [], completedAmbitions: [],
   }
-  life = applyEffects(life, background.effects)
-  return setFlags(life, background.flags)
+  setLogContext({ lifeNumber, age: life.age })
+  log("info", "backgrounds", "Birth background rolled", { id: background.id, name: background.name, effects: background.effects, flags: background.flags ?? {} })
+  life = applyEffects(life, background.effects, `background:${background.id}`)
+  return setFlags(life, background.flags, `background:${background.id}`)
 }
 
 export function drawHand(rng, cards = CARDS, n = HAND_SIZE, life = null, save = null) {
+  if (life) setLogContext({ lifeNumber: life.lifeNumber, age: life.age })
+  if (DEV_LOG_CONFIG.enabled && life) {
+    const filtered = cards.filter((card) => !isChoiceEligible(card, life, save))
+    log("debug", "draw", "Choice pool evaluated", { age: life.age, ageBand: getAgeBand(life.age)?.id ?? null, pool: cards.map((card) => card.id) })
+    const filteredDetails = filtered.map((card) => ({ id: card.id, reasons: getChoiceFilterReasons(card, life, save) }))
+    log("debug", "draw", "Choices filtered out", { choices: filteredDetails })
+    const flagBlocks = filteredDetails.flatMap(({ id, reasons }) => reasons.filter((reason) => reason.type === "flag").map((reason) => ({ choiceId: id, flag: reason.flag, actual: false })))
+    if (flagBlocks.length) log("debug", "flags", "Choices blocked by flag checks", { blocked: flagBlocks })
+  }
   const eligible = cards.filter((card) => !life || isChoiceEligible(card, life, save))
-  if (eligible.length <= n) return shuffle(rng, eligible).map((card) => card.id)
+  if (eligible.length <= n) {
+    const selected = shuffle(rng, eligible)
+    const usedRoles = new Set()
+    const offers = selected.map((card) => {
+      const slotRule = ["safe", "risky", "tempting"].includes(card.slot) && !usedRoles.has(card.slot) ? card.slot : "wild"
+      usedRoles.add(card.slot)
+      return { id: card.id, slot: card.slot, slotRule }
+    })
+    const missingRoles = ["safe", "risky", "tempting"].filter((slot) => !usedRoles.has(slot))
+    if (DEV_LOG_CONFIG.enabled && life) log("info", "draw", "Final offers selected", { offers, fallbackNeeded: missingRoles.length > 0, wildFallbackUsed: offers.some((item) => item.slotRule === "wild"), missingRoles, reason: "eligible pool is no larger than the hand size" })
+    return selected.map((card) => card.id)
+  }
 
   const selected = []
+  const slotRules = new Map()
   for (const slot of ["safe", "risky", "tempting"]) {
     const options = shuffle(rng, eligible.filter((card) => card.slot === slot))
     const pick = options.find((card) => !selected.includes(card))
-    if (pick && selected.length < n) selected.push(pick)
+    if (pick && selected.length < n) {
+      selected.push(pick)
+      slotRules.set(pick.id, slot)
+    }
   }
   const wild = shuffle(rng, eligible.filter((card) => !selected.includes(card)))
-  while (selected.length < n && wild.length) selected.push(wild.pop())
-  return shuffle(rng, selected).map((card) => card.id)
+  const missingRoles = ["safe", "risky", "tempting"].filter((slot) => !slotRules.has(slot))
+  while (selected.length < n && wild.length) {
+    const pick = wild.pop()
+    selected.push(pick)
+    slotRules.set(pick.id, "wild")
+  }
+  const offer = shuffle(rng, selected).map((card) => card.id)
+  if (DEV_LOG_CONFIG.enabled && life) {
+    log("info", "draw", "Final offers selected", {
+      offers: offer.map((id) => ({ id, slotRule: slotRules.get(id) ?? "wild" })),
+      fallbackNeeded: missingRoles.length > 0,
+      wildFallbackUsed: [...slotRules.values()].includes("wild"),
+      missingRoles,
+    })
+  }
+  return offer
 }
 
 export function isChoiceEligible(card, life, save = null, checkBand = true) {
-  const band = AGE_BANDS.find((item) => life.age >= item.min && life.age <= item.max)
-  const req = card.requires ?? {}
-  if (checkBand && card.band && card.band !== band?.id) return false
-  if (life.age < (card.minAge ?? 0) || life.age > (card.maxAge ?? MAX_AGE)) return false
-  if (req.flag && !life.flags?.[req.flag]) return false
-  if (req.flags?.some((flag) => !life.flags?.[flag])) return false
-  if (req.minSkill != null && life.skill < req.minSkill) return false
-  if (req.maxSkill != null && life.skill > req.maxSkill) return false
-  if (card.oncePerLife && life.oncePicked?.includes(card.id)) return false
-  if (life.age - (life.lastPicked?.[card.id] ?? -Infinity) < TUNING.repeatCooldownYears) return false
-  if (card.unlock && !save?.purchases?.includes(card.unlock)) return false
-  return true
+  return getChoiceFilterReasons(card, life, save, checkBand).length === 0
 }
 
-export function applyEffects(life, effects = {}) {
+export function getChoiceFilterReasons(card, life, save = null, checkBand = true) {
+  const reasons = []
+  const band = getAgeBand(life.age)
+  const req = card.requires ?? {}
+  if (checkBand && card.band && card.band !== band?.id) reasons.push({ type: "age-band", required: card.band, actual: band?.id ?? null })
+  if (life.age < (card.minAge ?? 0) || life.age > (card.maxAge ?? MAX_AGE)) reasons.push({ type: "age", min: card.minAge ?? 0, max: card.maxAge ?? MAX_AGE })
+  for (const flag of [...(req.flag ? [req.flag] : []), ...(req.flags ?? [])]) if (!life.flags?.[flag]) reasons.push({ type: "flag", flag })
+  if (req.minSkill != null && life.skill < req.minSkill) reasons.push({ type: "skill", minimum: req.minSkill, actual: life.skill })
+  if (req.maxSkill != null && life.skill > req.maxSkill) reasons.push({ type: "skill", maximum: req.maxSkill, actual: life.skill })
+  if (card.oncePerLife && life.oncePicked?.includes(card.id)) reasons.push({ type: "once-per-life" })
+  const yearsSince = life.age - (life.lastPicked?.[card.id] ?? -Infinity)
+  if (yearsSince < TUNING.repeatCooldownYears) reasons.push({ type: "repeat-window", yearsSince, cooldown: TUNING.repeatCooldownYears })
+  if (card.unlock && !save?.purchases?.includes(card.unlock)) reasons.push({ type: "legacy-unlock", unlock: card.unlock })
+  return reasons
+}
+
+export function applyEffects(life, effects = {}, source = "unspecified") {
   const next = { ...life }
   for (const stat of STATS) next[stat] += effects[stat] ?? 0
   next.happiness = clamp(next.happiness, 0, 100)
   next.health = Math.min(next.health, 100)
   next.skill = Math.max(next.skill, 0)
   next.flags = { ...life.flags, inDebt: next.money < 0 || life.flags?.inDebt }
+  if (DEV_LOG_CONFIG.enabled) {
+    setLogContext({ lifeNumber: life.lifeNumber, age: life.age })
+    for (const stat of STATS) {
+      const raw = life[stat] + (effects[stat] ?? 0)
+      if (raw !== life[stat]) log("info", "statChanges", "Stat changed", { stat, before: life[stat], after: next[stat], delta: next[stat] - life[stat], source, clamped: raw !== next[stat], raw })
+    }
+    const oldSkill = life.skill
+    if (next.skill > oldSkill) {
+      log("info", "skills", "Skill training progress", { source, from: oldSkill, to: next.skill, training: next.skill - oldSkill })
+      for (let level = Math.floor(oldSkill) + 1; level <= Math.floor(next.skill); level++) log("info", "skills", "Skill level reached", { level, source })
+      const unlocked = CARDS.filter((card) => card.requires?.minSkill > oldSkill && card.requires.minSkill <= next.skill)
+      for (const card of unlocked) log("info", "skills", "Skill requirement reached for choice", { choiceId: card.id, requiredSkill: card.requires.minSkill })
+    }
+    if (!life.flags?.inDebt && next.flags.inDebt) log("info", "flags", "Life flag set", { flag: "inDebt", value: true, cause: source })
+  }
   return next
 }
 
@@ -73,33 +135,85 @@ export function pickCard(life, cardId, cardsById, save = null) {
   if (!canPick) return life
 
   const years = Math.max(1, Math.floor(card.years ?? 1))
-  let next = applyEffects({ ...life, age: life.age + years, turnYears: life.turnYears + years }, card.effects)
-  next = setFlags(next, card.sets)
+  const startAge = life.age
+  const endAge = startAge + years
+  setLogContext({ lifeNumber: life.lifeNumber, age: startAge })
+  log("info", "choiceResolution", "Choice resolves deterministically", { choiceId: card.id, odds: { base: null, luckQuarter: null, skillBonus: null, charismaQuarter: null, finalChance: null }, roll: null, outcome: "effects applied; no success-roll mechanic exists" })
+  let next = applyEffects({ ...life, age: endAge, turnYears: life.turnYears + years }, card.effects, `choice:${card.id}`)
+  next = setFlags(next, card.sets, `choice:${card.id}`)
   next.picked = [...life.picked, cardId]
+  next.turnStartAge = life.picked.length ? life.turnStartAge : startAge
+  next.turnStartStats = life.picked.length ? life.turnStartStats : Object.fromEntries(STATS.map((stat) => [stat, life[stat]]))
   next.lastPicked = { ...life.lastPicked, [cardId]: next.age }
   if (card.oncePerLife) next.oncePicked = [...life.oncePicked, cardId]
   next.log = [...life.log, `Age ${life.age}–${next.age}: ${card.name ?? cardId}`]
+  const startBand = getAgeBand(startAge)
+  const endBand = getAgeBand(endAge)
+  log("info", "duration", "Choice advanced age", { choiceId: card.id, years, startAge, endAge, boundaryCrossing: startBand?.id !== endBand?.id, fromBand: startBand?.id ?? null, toBand: endBand?.id ?? null, remainingOfferResolution: "choices already in this hand remain valid through the turn" })
+  if (startBand?.id !== endBand?.id) log("info", "duration", "Age-band boundary crossed", { choiceId: card.id, from: startBand?.id ?? null, to: endBand?.id ?? null, resolution: "remaining offers from the current hand stay valid; the next hand uses the new band" })
+  const deltas = Object.fromEntries(STATS.filter((stat) => next[stat] !== life[stat]).map((stat) => [stat, next[stat] - life[stat]]))
+  next.turnChoices = [...(life.turnChoices ?? []), { choiceId: card.id, startAge, endAge, outcome: "effects applied", statDeltas: deltas }]
+  log("info", "choiceResolution", "Choice effects applied", { choiceId: card.id, effects: card.effects, deltas })
   return next
 }
 
 export function endTurn(life, rng, events) {
+  const tickStart = typeof performance !== "undefined" ? performance.now() : Date.now()
   // Legacy callers that have not applied choice years still advance one year.
   let next = life.turnYears ? { ...life, picked: [] } : { ...life, age: life.age + 1, picked: [] }
-  const eligible = events.filter((event) => next.age >= (event.minAge ?? 0) &&
-    (!event.requires || event.requires.every((flag) => next.flags?.[flag])))
-  const event = eligible.length ? eligible[Math.floor(rng() * eligible.length)] : null
-  const resolvedEvent = event && rng() <= (TUNING.eventChance[event.id] ?? 1) ? event : null
+  setLogContext({ lifeNumber: next.lifeNumber, age: next.age })
+  const checked = events.map((event) => {
+    const reasons = []
+    if (next.age < (event.minAge ?? 0)) reasons.push({ type: "minAge", required: event.minAge, actual: next.age })
+    for (const flag of event.requires ?? []) if (!next.flags?.[flag]) reasons.push({ type: "flag", flag })
+    return { event, reasons }
+  })
+  const eligible = checked.filter((item) => item.reasons.length === 0).map((item) => item.event)
+  const ineligibleEvents = checked.filter((entry) => entry.reasons.length).map((item) => ({ eventId: item.event.id, reasons: item.reasons }))
+  if (ineligibleEvents.length) log("debug", "randomEvents", "Events ineligible", { events: ineligibleEvents })
+  const selectionRoll = eligible.length ? rng() : null
+  const event = eligible.length ? eligible[Math.floor(selectionRoll * eligible.length)] : null
+  const chanceRoll = event ? rng() : null
+  const chance = event ? (TUNING.eventChance[event.id] ?? 1) : 0
+  const resolvedEvent = event && chanceRoll <= chance ? event : null
+  log("info", "randomEvents", "Year event roll", { age: next.age, eligible: eligible.map((item) => item.id), selectionRoll, selected: event?.id ?? null, chance, chanceRoll, fired: resolvedEvent?.id ?? null })
   if (resolvedEvent) {
-    next = applyEffects(next, resolvedEvent.effects)
-    next = setFlags(next, resolvedEvent.sets)
+    next = applyEffects(next, resolvedEvent.effects, `event:${resolvedEvent.id}`)
+    next = setFlags(next, resolvedEvent.sets, `event:${resolvedEvent.id}`)
     next.log = [...next.log, `Age ${next.age}: ${resolvedEvent.name ?? resolvedEvent.id}`]
   }
-  for (const link of TUNING.links) if (link.when(next)) next = applyEffects(next, link.effects)
-  if (next.money < 0) next.flags = { ...next.flags, inDebt: true }
-  if (next.flags.kids && next.age >= 55) next.flags = { ...next.flags, grandkids: true }
+  for (const link of TUNING.links) {
+    if (!link.when(next)) continue
+    const before = Object.fromEntries(STATS.map((stat) => [stat, next[stat]]))
+    next = applyEffects(next, link.effects, `stat-link:${link.id}`)
+    log("info", "statLinks", "Stat link fired", { ruleId: link.id, before, after: Object.fromEntries(STATS.map((stat) => [stat, next[stat]])), effects: link.effects })
+  }
+  if (next.money < 0) next = setFlags(next, { inDebt: true }, "debt threshold")
+  if (next.flags.kids && next.age >= 55) next = setFlags(next, { grandkids: true }, "age and kids condition")
   if (next.age <= TUNING.millionaire.maxAge && next.money >= TUNING.millionaire.money) next.ending = "millionaire"
   next.alive = !checkDeath(next, rng)
   if (!next.alive) next.ending = next.ending ?? endingForLife(next)
+  const tickStartAge = life.turnStartAge ?? life.age
+  const startStats = life.turnStartStats ?? Object.fromEntries(STATS.map((stat) => [stat, life[stat]]))
+  const tickDeltas = Object.fromEntries(STATS.filter((stat) => next[stat] !== startStats[stat]).map((stat) => [stat, next[stat] - startStats[stat]]))
+  const timelineEntry = {
+    startAge: tickStartAge,
+    endAge: next.age,
+    choices: life.turnChoices?.map((item) => ({ ...item, name: CARDS.find((card) => card.id === item.choiceId)?.name ?? item.choiceId })) ?? [],
+    eventId: resolvedEvent?.id ?? null,
+    outcome: next.alive ? "year completed" : next.ending,
+    statDeltas: tickDeltas,
+  }
+  next.timeline = [...(next.timeline ?? []), timelineEntry]
+  next.turnChoices = []
+  next.turnStartAge = null
+  next.turnStartStats = null
+  const tickMs = (typeof performance !== "undefined" ? performance.now() : Date.now()) - tickStart
+  log("info", "performance", "Year tick completed", { age: next.age, tickMs })
+  if (tickMs > DEV_LOG_CONFIG.performanceWarnMs) log("warn", "performance", "Year tick exceeded threshold", { age: next.age, tickMs, thresholdMs: DEV_LOG_CONFIG.performanceWarnMs })
+  log("debug", "death", "Ending conditions checked", { age: next.age, alive: next.alive, health: next.health, maxAge: MAX_AGE, ending: next.ending })
+  log("info", "death", "Year tick ending check", { age: next.age, cause: next.alive ? null : next.health <= 0 ? "health-crisis" : next.age >= MAX_AGE ? "max-age" : next.ending, ending: next.alive ? null : next.ending })
+  if (!next.alive) log("info", "death", "Life ended", { cause: next.health <= 0 ? "health-crisis" : next.age >= MAX_AGE || next.age >= OLD_AGE ? "old-age" : "early-death", ending: next.ending, age: next.age })
   return { life: { ...next, turnYears: 0 }, eventId: resolvedEvent?.id ?? null }
 }
 
@@ -111,8 +225,21 @@ export function endingForLife(life) {
 }
 
 export function checkDeath(life, rng) {
-  if (life.health <= 0 || life.age >= MAX_AGE) return true
-  if (life.age >= OLD_AGE) return rng() < Math.min(1, (life.age - OLD_AGE + 1) * TUNING.oldAgeDeathChancePerYear)
+  setLogContext({ lifeNumber: life.lifeNumber, age: life.age })
+  if (life.health <= 0) {
+    log("info", "death", "Death condition met", { cause: "health-crisis", health: life.health })
+    return true
+  }
+  if (life.age >= MAX_AGE) {
+    log("info", "death", "Death condition met", { cause: "max-age", maxAge: MAX_AGE })
+    return true
+  }
+  if (life.age >= OLD_AGE) {
+    const chance = Math.min(1, (life.age - OLD_AGE + 1) * TUNING.oldAgeDeathChancePerYear)
+    const roll = rng()
+    log("info", "death", "Old-age death roll", { chance, roll, died: roll < chance })
+    return roll < chance
+  }
   return false
 }
 
@@ -132,10 +259,15 @@ export function awardAchievements(life, achievements) {
   return { life: { ...life, achievements: [...life.achievements, ...earned.map((a) => a.id)] }, earned }
 }
 
-function setFlags(life, flags = {}) {
+function setFlags(life, flags = {}, cause = "unspecified") {
   if (!flags) return life
   const next = { ...life, flags: { ...life.flags } }
-  for (const [key, value] of Object.entries(flags)) if (FLAGS.includes(key)) next.flags[key] = value
+  for (const [key, value] of Object.entries(flags)) {
+    if (!FLAGS.includes(key)) continue
+    const before = next.flags[key]
+    next.flags[key] = value
+    if (before !== value) log("info", "flags", "Life flag changed", { flag: key, before, after: value, cause })
+  }
   return next
 }
 
@@ -150,3 +282,4 @@ function shuffle(rng, items) {
 
 function randomItem(rng, items) { return items[Math.floor(rng() * items.length)] }
 function clamp(value, min, max) { return Math.min(Math.max(value, min), max) }
+function getAgeBand(age) { return AGE_BANDS.find((band) => age >= band.min && age <= band.max) ?? null }
