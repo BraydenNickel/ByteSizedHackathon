@@ -10,10 +10,8 @@ import { EVENTS } from "@/data/events.js"
 import { codexPages, codexTotals, turnPage } from "@/logic/codex.js"
 import { HEIGHT, PLACE_COLORS, WIDTH } from "@/layout.js"
 
-// Matches the film-redesign ASCII UI (MONO / NEON in draw.js once that lands).
-const MONO = '"Cascadia Mono", Consolas, "Courier New", monospace'
-const NEON = { cyan: "#5ce1e6", amber: "#ffd86b", magenta: "#c86bff", ink: "#f4ecff", dim: "#a99fc4" }
-const STAT_LABEL = { health: "HP", happiness: "JOY", money: "$", skill: "SKL" }
+import { asciiBar, MONO, NEON, STAT_STYLE } from "./draw.js"
+
 const CELL_W = 9
 const CELL_H = 18
 const GRID_COLS = 100
@@ -145,7 +143,7 @@ function glow(ctx, col, row, value, color) {
 function effectsText(effects = {}) {
   return Object.entries(effects)
     .filter(([, n]) => n)
-    .map(([stat, n]) => `${n > 0 ? "+" : ""}${n}${STAT_LABEL[stat]}`)
+    .map(([stat, n]) => `${n > 0 ? "+" : ""}${n}${STAT_STYLE[stat].icon}`)
     .join(" ")
 }
 
@@ -201,11 +199,6 @@ function renderCodex(ctx, entity, pages) {
   rule(ctx, GRID_ROWS - 3, FRAME)
   centered(ctx, GRID_ROWS - 2, "[ ←/→ ] turn page    [ ESC ] or click to close", NEON.dim)
   ctx.restore()
-}
-
-function asciiBar(value, max, cells) {
-  const full = max ? Math.round((value / max) * cells) : 0
-  return `[${"#".repeat(full)}${".".repeat(cells - full)}]`
 }
 
 function gridOf([x, y, w, h]) {
