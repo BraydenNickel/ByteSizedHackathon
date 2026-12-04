@@ -14,6 +14,14 @@ export function inRect([x, y, w, h], position) {
   return px >= x && px <= x + w && sy >= y && sy <= y + h
 }
 
+// Pause menu layout, shared by the UI renderer and game input routing.
+export const MENU_BUTTON = [WIDTH - 104, 62, 92, 28]
+export const MENU_BOX = [WIDTH / 2 - 220, HEIGHT / 2 - 112, 440, 224]
+export const MENU_RESTART = [WIDTH / 2 - 190, HEIGHT / 2 - 52, 380, 36]
+export const MENU_RESET = [WIDTH / 2 - 190, HEIGHT / 2 - 8, 380, 36]
+export const MENU_CONFIRM = [WIDTH / 2 - 190, HEIGHT / 2 + 42, 184, 36]
+export const MENU_CANCEL = [WIDTH / 2 + 6, HEIGHT / 2 + 42, 184, 36]
+
 // --- Legacy shop (title screen) ----------------------------------------------
 // Six items in a 3×2 grid inside the legacy box; keys 1–6 map to the same order.
 export const SHOP_BOX = [WIDTH / 2 - 340, 316, 680, 112]
