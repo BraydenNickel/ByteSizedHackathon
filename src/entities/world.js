@@ -3,7 +3,7 @@ import { HAIR_BY_STAGE } from "@/sprites/palette.js"
 import { renderPixelSprite } from "@/sprites/render-pixel-sprite.js"
 import { GROUND_Z, PANEL_TOP_Z, PLACE_X, STAGE_X, WIDTH } from "@/layout.js"
 
-import { text } from "./draw.js"
+import { asciiRule, text } from "./draw.js"
 import { shotVisibility } from "./scene.js"
 
 const WALK_SPEED = 260
@@ -21,11 +21,9 @@ export const Background = {
     panel.addColorStop(1, "#04040a")
     ctx.fillStyle = panel
     ctx.fillRect(0, -PANEL_TOP_Z - 30, WIDTH, PANEL_TOP_Z + 30)
-    // neon rule, like a terminal divider
-    ctx.fillStyle = "rgba(92,225,230,0.55)"
-    ctx.fillRect(0, -PANEL_TOP_Z, WIDTH, 1)
-    ctx.fillStyle = "rgba(92,225,230,0.12)"
-    ctx.fillRect(0, -PANEL_TOP_Z - 3, WIDTH, 7)
+    // neon rule, like a terminal divider, with a faint dotted floor under it
+    asciiRule(ctx, -4, -PANEL_TOP_Z, WIDTH + 8, { char: "=", size: 13, color: "rgba(92,225,230,0.75)", glow: 8 })
+    asciiRule(ctx, -4, -PANEL_TOP_Z + 12, WIDTH + 8, { char: ".", ends: ".", size: 13, color: "rgba(92,225,230,0.18)" })
   },
 }
 
