@@ -4,6 +4,7 @@
 export const ENDINGS = [
   { id: "old-age", name: "A Long Life", text: "You passed peacefully of old age." },
   { id: "millionaire", name: "Made a Fortune", text: "You built a fortune before your time ran out." },
+  { id: "well-connected", name: "Well Connected", text: "Surrounded by people who knew you." },
   { id: "health-crisis", name: "Body Gave Out", text: "Your body gave out." },
   { id: "early-death", name: "Cut Short", text: "Your life ended unexpectedly." },
 ]
