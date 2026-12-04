@@ -312,11 +312,11 @@ function renderConnectionsTab(ctx, entity, life) {
   const met = lifeContacts(life)
   const happiness = life.happiness
   const factor = charismaFactor(happiness).toFixed(2).replace(/0$/, "")
-  glow(ctx, 4, 4, `👥 ${count}/${goal} connections`, PINK, 10)
+  glow(ctx, 4, 4, `CON ${count}/${goal} connections`, PINK, 10)
   put(ctx, 30, 4, asciiBar(count, goal, 24), PINK)
   glow(ctx, 58, 4, `Well Connected win at ${goal}`, NEON.amber, 6)
   put(ctx, 4, 5, `Charisma ${happiness} → ×${factor} gains`, STAT_STYLE.happiness.color)
-  put(ctx, 34, 5, "-- every 👥 gain from cards, events and friends-of-friends", NEON.dim)
+  put(ctx, 34, 5, "-- every CON gain from cards, events and friends-of-friends", NEON.dim)
   put(ctx, 4, 6, `${formatChance(chanceFor(happiness))} chance to meet someone new on a social (♥) card -- people met:`, NEON.ink)
   put(ctx, 1, 7, "-".repeat(GRID_COLS - 2), FAINT)
 

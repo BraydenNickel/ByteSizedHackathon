@@ -23,7 +23,7 @@ export const STAT_STYLE = {
   happiness: { icon: "CHA", color: NEON.green },
   money: { icon: "$", color: NEON.amber },
   skill: { icon: "SKL", color: NEON.blue },
-  connections: { icon: "👥", color: "#ff7eb6" },
+  connections: { icon: "CON", color: "#ff7eb6" },
   moneyPct: { icon: "$", suffix: "%", color: NEON.amber }, // investment returns: +6% $
 }
 

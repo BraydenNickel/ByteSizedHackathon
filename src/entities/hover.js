@@ -24,13 +24,13 @@ export const MENU_CANCEL = [WIDTH / 2 + 6, HEIGHT / 2 + 42, 184, 36]
 
 // --- Legacy shop (title screen) ----------------------------------------------
 // Six items in a 3×2 grid inside the legacy box; keys 1–6 map to the same order.
-export const SHOP_BOX = [WIDTH / 2 - 340, 316, 680, 112]
+export const SHOP_BOX = [WIDTH / 2 - 340, 316, 680, 136]
 export const SHOP_COLS = 3
 export const SHOP_CELL_W = 216
 export const SHOP_CELL_H = 20
 export const SHOP_ROW_Y = 357
 export const SHOP_ROW_GAP = 4
-export const SHOP_INFO_Y = 409 // centre of the one-line description under the grid
+export const SHOP_INFO_Y = 433 // centre of the one-line description under the grid
 
 export function shopItemRect(index) {
   const col = index % SHOP_COLS

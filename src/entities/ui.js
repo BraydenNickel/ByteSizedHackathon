@@ -53,7 +53,7 @@ const HUD_TIPS = [
   { key: "skillsButton", rect: HUD_SKILLS_BUTTON, color: STAT_STYLE.skill.color, tip: "Skills — what you've learned, card unlocks and connections" },
   { key: "life", rect: [8, 0, 150, HUD_H], color: NEON.magenta, tip: `Life # and age — each turn spends years; reach ${TUNING.wins.age} to win` },
   { key: "health", rect: [164, 0, 150, HUD_H], color: STAT_STYLE.health.color, tip: "Health — at 0 your life ends" },
-  { key: "happiness", rect: [329, 0, 150, HUD_H], color: STAT_STYLE.happiness.color, tip: "Charisma — your joy. Scales 👥 gains and the odds of meeting people" },
+  { key: "happiness", rect: [329, 0, 150, HUD_H], color: STAT_STYLE.happiness.color, tip: "Charisma — your joy. Scales CON gains and the odds of meeting people" },
   { key: "money", rect: [494, 0, 150, HUD_H], color: STAT_STYLE.money.color, tip: `Money — reach $${formatNumber(TUNING.wins.money)} to win (Millionaire)` },
   { key: "skill", rect: [659, 0, 120, HUD_H], color: STAT_STYLE.skill.color, tip: "Skill — unlocks choices; adds to life score" },
   { key: "memory", rect: [WIDTH - 140, 0, 132, HUD_H], color: NEON.magenta, tip: "Memories — choices you remember across lives (journal %)" },
@@ -68,7 +68,7 @@ function renderConnections(ctx, entity, life) {
   const goal = connectionGoal()
   const met = life.connections ?? 0
   const p = (entity.heartTime ?? 0) / HEART_SECONDS // 1 → 0
-  glowText(ctx, `👥 ${met}/${goal}`, x + 4, 30, { size: 11, weight: "bold", color: p > 0 || met >= goal ? "#ffd1e6" : PINK, glow: PINK, blur: 6 + p * 18 })
+  glowText(ctx, `CON ${met}/${goal}`, x + 4, 30, { size: 11, weight: "bold", color: p > 0 || met >= goal ? "#ffd1e6" : PINK, glow: PINK, blur: 6 + p * 18 })
   if (p <= 0) return
   ctx.save()
   ctx.globalAlpha = p
@@ -448,7 +448,7 @@ function renderCta(ctx, label, cx, y, time, { hot, size, alpha = 1 }) {
 function renderShop(ctx, game, cx, top, hoverIndex) {
   const { lives, bestScore, legacyPoints } = game.save
   const [bx, by, bw, bh] = SHOP_BOX
-  asciiBox(ctx, bx, top + by, bw, bh, { color: "rgba(255,216,107,0.7)", fill: "rgba(4,4,10,0.85)", size: 13, title: "LEGACY SHOP // CLICK OR PRESS 1-6", titleColor: NEON.amber })
+  asciiBox(ctx, bx, top + by, bw, bh, { color: "rgba(255,216,107,0.7)", fill: "rgba(4,4,10,0.85)", size: 13, title: `LEGACY SHOP // CLICK OR PRESS 1-${TUNING.legacy.shop.length}`, titleColor: NEON.amber })
   glowText(ctx, `LIVES ${lives}  |  ✦ JOURNAL ${journal(game.save)}%  |  LEGACY ${legacyPoints}  |  BEST ${bestScore}`, cx, top + 336, { size: 15, weight: "bold", align: "center", color: NEON.amber, blur: 8 })
 
   TUNING.legacy.shop.forEach((item, i) => {
@@ -472,7 +472,7 @@ function renderShop(ctx, game, cx, top, hoverIndex) {
 
   // one-line description of the hovered item (or a hint when nothing is hovered)
   const item = TUNING.legacy.shop[hoverIndex]
-  let info = "Perks apply to every future life -- click an item or press 1-6"
+  let info = `Perks apply to every future life -- click an item or press 1-${TUNING.legacy.shop.length}`
   let color = NEON.dim
   if (item) {
     const { owned, affordable, status } = shopItemStatus(item, game.save)
@@ -501,7 +501,7 @@ function renderTitle(ctx, game, time, hover = {}) {
 
   const prompt = lives > 0 ? "> CLICK TO BE BORN AGAIN" : "> CLICK TO BE BORN"
   renderCta(ctx, prompt, cx, top + 456, time, { hot: hover.cta, size: 26 })
-  const goals = `WIN: $${formatNumber(TUNING.wins.money)} | ${TUNING.wins.connections} 👥 CONNECTIONS | AGE ${TUNING.wins.age}`
+  const goals = `WIN: $${formatNumber(TUNING.wins.money)} | ${TUNING.wins.connections} CONNECTIONS | AGE ${TUNING.wins.age}`
   text(ctx, goals, cx, top + 500, { size: 14, weight: "bold", align: "center", color: NEON.amber })
 }
 
