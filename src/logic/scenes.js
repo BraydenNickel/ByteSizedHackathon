@@ -24,6 +24,7 @@ export function endingScene(life) {
   if (life.flags?.criminalRecord) return { scene: "ending-prison", title: "Fallen" }
   if (life.ending === "millionaire" || life.money >= RICH_MONEY) return { scene: "ending-mansion", title: "Millionaire" }
   if (life.age >= 100) return { scene: "ending-centenarian", title: "Centenarian" }
+  if (life.ending === "well-connected") return { scene: "ending-party", title: "Well Connected" }
   if (life.happiness >= 70) return { scene: "ending-party", title: "Beloved" }
   if (life.ending === "health-crisis" || life.health <= 0) return { scene: "hospital", title: "Gone Too Soon" }
   return { scene: "porch", title: "A Quiet End" }

@@ -2,6 +2,8 @@
 import { AGE_BANDS, CARDS } from "../data/cards.js"
 import { BACKGROUNDS, TUNING } from "../data/tuning.js"
 import { DEV_LOG_CONFIG } from "../data/dev-logging.js"
+import { DEFAULT_SKILL } from "../data/skills.js"
+import { adjustSkills, skillFor } from "./skills.js"
 import { log, setLogContext } from "./logger.js"
 
 export const START = TUNING.start
@@ -22,6 +24,8 @@ export function createLife(lifeNumber, rng = Math.random, save = null) {
     lastPicked: {}, oncePicked: [], turnYears: 0, ending: null, alive: true,
     background: background.id, backgroundName: background.name,
     ambitions: [], completedAmbitions: [],
+    connections: [],
+    skills: START.skill > 0 ? { [DEFAULT_SKILL]: START.skill } : {},
   }
   setLogContext({ lifeNumber, age: life.age })
   log("info", "backgrounds", "Birth background rolled", { id: background.id, name: background.name, effects: background.effects, flags: background.flags ?? {} })
@@ -102,12 +106,14 @@ export function getChoiceFilterReasons(card, life, save = null, checkBand = true
   return reasons
 }
 
-export function applyEffects(life, effects = {}, source = "unspecified") {
+// skillId names the skill a gain teaches (picked cards pass skillFor(card.id)); losses rust the top skill.
+export function applyEffects(life, effects = {}, source = "unspecified", skillId = DEFAULT_SKILL) {
   const next = { ...life }
   for (const stat of STATS) next[stat] += effects[stat] ?? 0
   next.happiness = clamp(next.happiness, 0, 100)
   next.health = Math.min(next.health, 100)
   next.skill = Math.max(next.skill, 0)
+  next.skills = syncSkills(life, next.skill - life.skill, skillId)
   next.flags = { ...life.flags, inDebt: next.money < 0 || life.flags?.inDebt }
   if (DEV_LOG_CONFIG.enabled) {
     setLogContext({ lifeNumber: life.lifeNumber, age: life.age })
@@ -139,7 +145,7 @@ export function pickCard(life, cardId, cardsById, save = null) {
   const endAge = startAge + years
   setLogContext({ lifeNumber: life.lifeNumber, age: startAge })
   log("info", "choiceResolution", "Choice resolves deterministically", { choiceId: card.id, odds: { base: null, luckQuarter: null, skillBonus: null, charismaQuarter: null, finalChance: null }, roll: null, outcome: "effects applied; no success-roll mechanic exists" })
-  let next = applyEffects({ ...life, age: endAge, turnYears: life.turnYears + years }, card.effects, `choice:${card.id}`)
+  let next = applyEffects({ ...life, age: endAge, turnYears: life.turnYears + years }, card.effects, `choice:${card.id}`, skillFor(card.id))
   next = setFlags(next, card.sets, `choice:${card.id}`)
   next.picked = [...life.picked, cardId]
   next.turnStartAge = life.picked.length ? life.turnStartAge : startAge
@@ -219,6 +225,7 @@ export function endTurn(life, rng, events) {
 
 export function endingForLife(life) {
   if (life.ending === "millionaire") return "millionaire"
+  if ((life.connections?.length ?? 0) >= TUNING.connections.endingCount) return "well-connected"
   if (life.health <= 0) return "health-crisis"
   if (life.age >= MAX_AGE || life.age >= OLD_AGE) return "old-age"
   return "early-death"
@@ -280,6 +287,12 @@ function shuffle(rng, items) {
     ;[result[i], result[j]] = [result[j], result[i]]
   }
   return result
+}
+
+// Keeps sum(life.skills) === life.skill. Lives from before named skills start with it all as DEFAULT_SKILL.
+function syncSkills(life, delta, skillId) {
+  const base = life.skills ?? (life.skill > 0 ? { [DEFAULT_SKILL]: life.skill } : {})
+  return delta ? adjustSkills(base, delta, skillId) : base
 }
 
 function randomItem(rng, items) { return items[Math.floor(rng() * items.length)] }

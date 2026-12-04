@@ -13,6 +13,7 @@ import { Camera, createCamera, Effects, Floaters, Particles } from "./entities/e
 import { Game, REBORN_SECONDS } from "./entities/game-flow.js"
 import { createSound, Sound } from "./entities/sound.js"
 import { createTap, Tap } from "./entities/tap.js"
+import { createSkillsMenu, SkillsMenu } from "./entities/skills-menu.js"
 import { Hud, Overlay, Toasts } from "./entities/ui.js"
 import { createScene, Scene } from "./entities/scene.js"
 import { Background, Person, Soul } from "./entities/world.js"
@@ -35,6 +36,7 @@ export function createConfig(storage = globalThis.localStorage, demo = isDemo())
       Floaters,
       Keyboard: [keyboard()],
       Codex,
+      SkillsMenu,
       Sound,
       Tap,
     },
@@ -96,6 +98,7 @@ export function createConfig(storage = globalThis.localStorage, demo = isDemo())
       toasts: { type: "Toasts", position: [WIDTH / 2, 0, HEIGHT - 54], items: [], layer: 9 },
       overlay: { type: "Overlay", position: [0, 0, 0], time: 0, layer: 10 },
       codex: createCodex(),
+      skills: createSkillsMenu(),
       sound: createSound(),
       tap: createTap(),
     },

@@ -45,7 +45,7 @@ export function shopItemAt(position, save) {
   return TUNING.legacy.shop.findIndex((_, i) => inRect(shopItemRect(i), position))
 }
 
-const STAT_LABEL = { health: "HP", happiness: "JOY", money: "$", skill: "SKL" }
+const STAT_LABEL = { health: "HP", happiness: "CHA", money: "$", skill: "SKL" }
 
 /** What an item does, in a few words: "Start each life +8 HP" / "Unlocks: Take a Slow Train Trip, ...". */
 export function shopItemEffect(item) {
@@ -64,6 +64,12 @@ export function shopItemStatus(item, save) {
   const status = owned ? "OWNED" : affordable ? "CLICK TO BUY" : `NEED ${item.cost - save.legacyPoints} MORE`
   return { owned, affordable, status }
 }
+
+// --- HUD hot spots -------------------------------------------------------------
+// The connections counter next to the CHA bar, and the [ SKILLS (S) ] button
+// under the SKL number (that column has no bar).
+export const HUD_CONNECTIONS = [438, 24, 50, 24]
+export const HUD_SKILLS_BUTTON = [662, 26, 108, 20]
 
 // --- Toasts ------------------------------------------------------------------
 // Mirrors the Toasts render: rows 32px apart under the entity's origin, boxes

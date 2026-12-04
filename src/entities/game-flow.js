@@ -10,11 +10,17 @@ import { applyAmbitions, applyEffects, awardAchievements, createLife, drawHand, 
 import { demoHand } from "@/logic/demo.js"
 import { calculateLegacyReport, clearSave, emptySave, isKnown, journalProgress, recordEnding, remember, spendLegacy, writeSave } from "@/logic/memory.js"
 import { createSeededRandom } from "@/logic/rng.js"
+import { ENDINGS } from "@/logic/codex.js"
+import { rollConnection } from "@/logic/connections.js"
+import { skillFor } from "@/logic/skills.js"
+import { SKILLS } from "@/data/skills.js"
 import { beginTrace, endTrace, log, setLogContext } from "@/logic/logger.js"
 
 import { CODEX_BUTTON, hits } from "./codex.js"
 import { formatEffects } from "./draw.js"
 import { MENU_BUTTON, MENU_BOX, MENU_RESTART, MENU_RESET, MENU_CONFIRM, MENU_CANCEL, inRect, shopItemAt } from "./hover.js"
+import { formatEffects, STAT_STYLE } from "./draw.js"
+import { shopItemAt } from "./hover.js"
 
 export const TURN_PAUSE = 1.4
 export const REBORN_SECONDS = 2.5
@@ -55,7 +61,7 @@ export const Game = [
         handleMenuClick(entity, position, api)
       },
       cardPick(entity, cardId, api) {
-        if (entity.menuOpen || entity.turnTimer > 0) return
+        if (entity.menuOpen || entity.turnTimer > 0 || skillsOpen(api)) return
         const before = entity.life
         const life = pickCard(before, cardId, CARDS_BY_ID, entity.save)
         if (life === before) {
@@ -73,14 +79,20 @@ export const Game = [
         api.notify("cardChosen", { cardId, slot: before.hand.indexOf(cardId), place: card.place })
         learn(entity, cardId, card.name, api)
         entity.life = { ...entity.life, discoveries: [...new Set([...entity.life.discoveries, cardId])] }
+        meetPeople(entity, cardId, api)
+        if (life.skill > before.skill) announceSkill(entity, cardId, life.skill - before.skill, api)
         if (!wasKnown) log("info", "hiddenEffects", "Choice went from hidden to revealed", { choiceId: cardId, name: card.name })
         api.notify("statsChanged", diff(before, life))
         api.notify("personGo", card.place)
         if (life.picked.length >= PICKS_PER_TURN) entity.turnTimer = TURN_PAUSE
       },
-      // Keys 1–4 pick the card in that slot. (On the title screen 1–6 buy legacy items.)
+      // Keys 1–4 pick the card in that slot (on the title screen 1–6 buy legacy items). S toggles the skills menu.
       keyboardKeyDown(entity, code, api) {
-        if (!/^Digit[1-4]$/.test(code)) return
+        if (code === "KeyS") {
+          api.notify("skillsMenuToggle")
+          return
+        }
+        if (skillsOpen(api) || !/^Digit[1-4]$/.test(code)) return
         const cardId = entity.life?.hand?.[Number(code.slice(-1)) - 1]
         if (cardId) api.notify("cardPick", cardId)
       },
@@ -188,6 +200,29 @@ function buyShopItem(entity, index, api) {
   if (result.toast) api.notify("toast", result.toast)
 }
 
+function skillsOpen(api) {
+  return Boolean(api.getEntity("skills")?.open)
+}
+
+// A social card may introduce someone; odds scale with charisma (happiness).
+function meetPeople(entity, cardId, api) {
+  const { life, contact } = rollConnection(entity.life, cardId, entity.rng)
+  if (!contact) return
+  entity.life = life
+  const total = life.connections.length
+  log("info", "connections", "Connection made", { cardId, contactId: contact.id, total, happiness: life.happiness })
+  api.notify("connectionMade", { contact, total, goal: TUNING.connections.endingCount })
+  api.notify("toast", { text: `♥ New connection: ${contact.name}`, color: "#ff7eb6" })
+}
+
+function announceSkill(entity, cardId, gained, api) {
+  const skillId = skillFor(cardId)
+  const name = SKILLS.find((skill) => skill.id === skillId)?.name ?? skillId
+  const level = entity.life.skills?.[skillId] ?? 0
+  api.notify("skillLearned", { skillId, name, level })
+  api.notify("toast", { text: `+${gained} ${name} (Lv ${level})`, color: STAT_STYLE.skill.color })
+}
+
 function codexOpen(api) {
   return Boolean(api.getEntity("codex")?.open)
 }
@@ -271,7 +306,7 @@ function finishLife(entity, life, api) {
   const ending = recordEnding(entity.save, life.ending)
   entity.save = ending.save
   const cardsAndEvents = CARDS.length + EVENTS.length
-  const completion = journalProgress(entity.save, cardsAndEvents, 5)
+  const completion = journalProgress(entity.save, cardsAndEvents, ENDINGS.length)
   log("info", "journal", "Journal completion updated", { completionPercent: completion, discoveries: entity.save.discoveries.length, endings: entity.save.endings.length })
   const report = calculateLegacyReport(life, {
     newDiscoveries: entity.learnedThisLife,
@@ -311,7 +346,7 @@ function learn(entity, id, name, api) {
   if (!isNew) return
   entity.save = save
   entity.learnedThisLife += 1
-  const completion = journalProgress(save, CARDS.length + EVENTS.length, 5)
+  const completion = journalProgress(save, CARDS.length + EVENTS.length, ENDINGS.length)
   log("info", "journal", "New discovery recorded", { id, name, completionPercent: completion })
   writeSave(storage(entity), save)
   api.notify("toast", { text: `✦ New memory: ${name}`, color: "#c86bff" })

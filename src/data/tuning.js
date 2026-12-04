@@ -21,6 +21,8 @@ export const TUNING = {
     { id: "healthy-routine", when: (life) => life.health > 65 && life.happiness > 55, effects: { health: 1 } },
   ],
   millionaire: { money: 1000000, maxAge: 40 },
+  // Social cards roll for a connection: chance = clamp(baseChance + (happiness - 50) * perPoint, min, max).
+  connections: { endingCount: 8, baseChance: 0.3, perPoint: 0.008, minChance: 0.05, maxChance: 0.9 },
   // Life Score = age + happiness*h + skill*s + min(money/moneyPer, moneyCap) + achievements*a.
   // Tuned with `bun run balance` so a typical life scores 150–300.
   score: { happiness: 0.5, skill: 2, moneyPer: 1000, moneyCap: 60, achievement: 25 },
