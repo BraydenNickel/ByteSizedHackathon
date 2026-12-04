@@ -32,6 +32,6 @@
 - **Codex isn't there (C does nothing):** the polish-p1 branch isn't merged; skip that beat and just click to start.
 - **Running long:** cut the 0:25–0:32 beat or the codex peek. The `???` versus revealed contrast in life 2 is the moment that matters.
 
-## Backup numbers (from `bun run balance`)
+## Backup numbers (from `bun run balance:targets`)
 
 Results for 2,000 lives with a random player (seed 42): median age at death **76** (93% die between 60 and 90), median score **226** (70% score between 150 and 300). Ways a life ends: about 62% old age, 27% health crisis, 11% millionaire.
