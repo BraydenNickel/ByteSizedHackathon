@@ -14,6 +14,7 @@ import { beginTrace, endTrace, log, setLogContext } from "@/logic/logger.js"
 
 import { CODEX_BUTTON, hits } from "./codex.js"
 import { formatEffects } from "./draw.js"
+import { shopItemAt } from "./hover.js"
 
 export const TURN_PAUSE = 1.4
 export const REBORN_SECONDS = 2.5
@@ -28,21 +29,17 @@ export const Game = [
       mouseClick(entity, position, api) {
         if (codexOpen(api)) api.notify("codexClick", position)
         else if (hits(CODEX_BUTTON, position)) api.notify("codexOpen")
-        else beginLife(entity, api)
+        else {
+          // a click on a legacy shop item buys it instead of starting a life
+          const index = shopItemAt(position, entity.save)
+          if (index >= 0) buyShopItem(entity, index, api)
+          else beginLife(entity, api)
+        }
       },
       keyboardKeyDown(entity, code, api) {
         if (codexOpen(api)) return
-        const index = Number(code.slice(-1)) - 1
         if (!/^Digit[1-6]$/.test(code)) return
-        const item = TUNING.legacy.shop[index]
-        const result = spendLegacy(entity.save, item.id)
-        if (!result.purchased) {
-          api.notify("toast", { text: `Need ${item.cost} legacy points for ${item.name}`, color: "#ffd86b" })
-          return
-        }
-        entity.save = result.save
-        writeSave(storage(entity), entity.save)
-        api.notify("toast", { text: `Purchased: ${item.name}`, color: "#ffd86b" })
+        buyShopItem(entity, Number(code.slice(-1)) - 1, api)
       },
       legacySpend(entity, itemId, api) {
         const result = spendLegacy(entity.save, itemId)
@@ -117,6 +114,28 @@ export const Game = [
     },
   }),
 ]
+
+/**
+ * Pure: try to buy legacy shop item `index` (0-based, the same order as keys 1–6).
+ * Returns { save, purchased, toast } where toast is the message to show.
+ */
+export function legacyPurchase(save, index) {
+  const item = TUNING.legacy.shop[index]
+  if (!item) return { save, purchased: false, toast: null }
+  const result = spendLegacy(save, item.id)
+  if (result.purchased) return { save: result.save, purchased: true, toast: { text: `Purchased: ${item.name}`, color: "#ffd86b" } }
+  const text = save.purchases.includes(item.id) ? `Already own ${item.name}` : `Need ${item.cost} legacy points for ${item.name}`
+  return { save, purchased: false, toast: { text, color: "#ffd86b" } }
+}
+
+function buyShopItem(entity, index, api) {
+  const result = legacyPurchase(entity.save, index)
+  if (result.purchased) {
+    entity.save = result.save
+    writeSave(storage(entity), entity.save)
+  }
+  if (result.toast) api.notify("toast", result.toast)
+}
 
 function codexOpen(api) {
   return Boolean(api.getEntity("codex")?.open)

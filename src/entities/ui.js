@@ -11,8 +11,10 @@ import { HEIGHT, PANEL_TOP_Z, WIDTH } from "@/layout.js"
 import { drawFrame } from "@/sprites/render-pixel-sprite.js"
 import { SPRITES } from "@/sprites/registry.js"
 
-import { asciiArt, asciiBar, asciiBox, asciiRule, cellWidth, fitSize, glowText, NEON, STAT_STYLE, text, textWidth } from "./draw.js"
+import { CODEX_BUTTON } from "./codex.js"
+import { asciiArt, asciiBar, asciiBox, asciiRule, cellWidth, fitSize, glowText, NEON, setHover, STAT_STYLE, text, textWidth } from "./draw.js"
 import { DEAD_CLICK_DELAY } from "./game-flow.js"
+import { inRect, SHOP_BOX, SHOP_INFO_Y, shopItemAt, shopItemEffect, shopItemRect, shopItemStatus, toastIndexAt } from "./hover.js"
 import { CUT_SECONDS, TITLE_CARD_SECONDS } from "./scene.js"
 import { lifeStage } from "./world.js"
 
@@ -26,6 +28,8 @@ const MAX_TOASTS = 4
 const HUD_H = 52
 const BAR_CELLS = 12
 
+const CTA_HOT = "#bff8fb"
+
 const STAGE_LABEL = { young: "YOUNG", adult: "ADULT", elder: "ELDER" }
 const blink = (time, rate = 2) => Math.floor(time * rate) % 2 === 0
 
@@ -37,7 +41,35 @@ const STATS = [
   { key: "skill" },
 ]
 
+// Hover areas (screen space) and the tooltip each one shows.
+const HUD_TIPS = [
+  { key: "life", rect: [8, 0, 150, HUD_H], color: NEON.magenta, tip: "Life # and age — each turn spends years" },
+  { key: "health", rect: [164, 0, 150, HUD_H], color: STAT_STYLE.health.color, tip: "Health — at 0 your life ends" },
+  { key: "happiness", rect: [329, 0, 150, HUD_H], color: STAT_STYLE.happiness.color, tip: "Joy — your happiness; adds to life score" },
+  { key: "money", rect: [494, 0, 150, HUD_H], color: STAT_STYLE.money.color, tip: "Money — pays for choices; adds to life score" },
+  { key: "skill", rect: [659, 0, 120, HUD_H], color: STAT_STYLE.skill.color, tip: "Skill — unlocks choices; adds to life score" },
+  { key: "memory", rect: [WIDTH - 140, 0, 132, HUD_H], color: NEON.magenta, tip: "Memories — choices you remember across lives (journal %)" },
+]
+
+function renderHudTip(ctx, { rect, color, tip }) {
+  const [x, y, w, h] = rect
+  // tint the hovered stat, then a small ASCII tooltip just under the HUD
+  ctx.save()
+  ctx.globalAlpha = 0.14
+  ctx.fillStyle = color
+  ctx.fillRect(x, y + 3, w, h - 6)
+  ctx.restore()
+  const tw = textWidth(ctx, tip, { size: 13 }) + 32
+  const left = Math.min(Math.max(x, 8), WIDTH - 8 - tw)
+  asciiBox(ctx, left, HUD_H + 10, tw, 26, { color, fill: "rgba(4,4,10,0.94)", size: 13, glow: 8 })
+  text(ctx, tip, left + tw / 2, HUD_H + 23, { size: 13, align: "center", baseline: "middle", color: NEON.ink })
+}
+
 export const Hud = {
+  mouseMove(entity, position) {
+    entity.mouse = position
+  },
+
   statsChanged(entity, delta) {
     entity.delta = delta
     entity.deltaTimer = DELTA_SECONDS
@@ -63,6 +95,7 @@ export const Hud = {
     ctx.fillStyle = "rgba(4,4,10,0.88)"
     ctx.fillRect(0, 0, WIDTH, HUD_H)
     asciiRule(ctx, -4, HUD_H, WIDTH + 8, { char: "-", size: 13, color: "rgba(92,225,230,0.6)", glow: 6 })
+    const tip = game.state === "life" ? HUD_TIPS.find(({ rect }) => inRect(rect, entity.mouse)) : null
 
     glowText(ctx, `LIFE #${life.lifeNumber}`, 16, 8, { size: 16, weight: "bold", color: NEON.magenta, blur: 10 })
     text(ctx, `AGE ${life.age}`, 16, 29, { size: 13, weight: "bold", color: NEON.ink })
@@ -104,11 +137,17 @@ export const Hud = {
       ctx.fillRect(WIDTH / 2 - w / 2, y - 9, w, 18)
       glowText(ctx, line, WIDTH / 2, y, { size: 13, weight: "bold", align: "center", baseline: "middle", color: done ? NEON.magenta : NEON.cyan, blur: 6 })
     }
+
+    if (tip) renderHudTip(ctx, tip)
   },
 }
 
 // --- Toasts ----------------------------------------------------------------
 export const Toasts = {
+  mouseMove(entity, position) {
+    entity.mouse = position
+  },
+
   toast(entity, { text: value, color = "#fff" }) {
     entity.items = [...entity.items, { text: value, color, age: 0 }].slice(-MAX_TOASTS)
   },
@@ -117,9 +156,16 @@ export const Toasts = {
     entity.items = []
   },
 
-  update(entity, dt) {
+  update(entity, dt, api) {
     if (!entity.items.length) return
-    entity.items = entity.items.map((item) => ({ ...item, age: item.age + dt })).filter((item) => item.age < TOAST_SECONDS)
+    // Hovering a toast holds every toast on screen (fully visible) until the pointer leaves.
+    const [ox, , oz] = entity.position
+    const visible = api.getEntity("game").state !== "dead"
+    entity.hoverIndex = visible ? toastIndexAt(entity.mouse, entity.items, [ox, HEIGHT - oz]) : -1
+    const hold = entity.hoverIndex >= 0
+    entity.items = entity.items
+      .map((item) => ({ ...item, age: hold && item.age >= TOAST_SLIDE ? Math.min(item.age, TOAST_SECONDS - 0.5) : item.age + dt }))
+      .filter((item) => item.age < TOAST_SECONDS)
   },
 
   render(entity, ctx, api) {
@@ -134,8 +180,9 @@ export const Toasts = {
       const line = `> ${item.text}`
       const size = fitSize(ctx, line, WIDTH - 80, { size: 15, min: 11, weight: "bold" })
       const w = Math.min(Math.max(textWidth(ctx, line, { size, weight: "bold" }) + 40, 320), WIDTH - 40)
-      asciiBox(ctx, -w / 2, 6, w, 24, { color: item.color, fill: "rgba(4,4,10,0.9)", size: 12 })
-      glowText(ctx, line, 0, 18, { size, weight: "bold", align: "center", baseline: "middle", color: item.color, blur: 6 })
+      const hot = i === entity.hoverIndex
+      asciiBox(ctx, -w / 2, 6, w, 24, { color: item.color, fill: "rgba(4,4,10,0.9)", size: 12, glow: hot ? 10 : 0 })
+      glowText(ctx, line, 0, 18, { size, weight: "bold", align: "center", baseline: "middle", color: item.color, blur: hot ? 14 : 6 })
       ctx.restore()
     })
   },
@@ -143,22 +190,37 @@ export const Toasts = {
 
 // --- Overlay: title + death screens ---------------------------------------
 export const Overlay = {
-  update(entity, dt) {
+  mouseMove(entity, position) {
+    entity.mouse = position
+  },
+
+  // Title and (once clickable) death screens: a click anywhere acts, so the whole
+  // screen gets the pointer and the call-to-action lights up while the mouse is over it.
+  update(entity, dt, api) {
     entity.time += dt
+    const game = api.getEntity("game")
+    const pointer = entity.mouse
+    const title = game.state === "title" && !api.getEntity("codex")?.open
+    const deadReady = game.state === "dead" && game.deadTime >= DEAD_CLICK_DELAY
+    entity.hoverShop = title ? shopItemAt(pointer, game.save) : -1
+    const onButton = title && inRect(CODEX_BUTTON, pointer)
+    entity.hoverCta = Boolean(pointer) && ((title && entity.hoverShop < 0 && !onButton) || deadReady)
+    setHover("overlay", Boolean(pointer) && (title || deadReady))
   },
 
   render(entity, ctx, api) {
     const game = api.getEntity("game")
-    if (game.state === "life") renderFilmText(ctx, api.getEntity("scene"))
-    if (game.state === "title") renderTitle(ctx, game, entity.time)
-    if (game.state === "dead") renderDeath(ctx, { ...game, ending: api.getEntity("scene").ending }, entity.time)
+    const hover = { shop: entity.hoverShop ?? -1, cta: Boolean(entity.hoverCta), mouse: entity.mouse }
+    if (game.state === "life") renderFilmText(ctx, api.getEntity("scene"), hover)
+    if (game.state === "title") renderTitle(ctx, game, entity.time, hover)
+    if (game.state === "dead") renderDeath(ctx, { ...game, ending: api.getEntity("scene").ending }, entity.time, hover)
     if (game.state === "reborn") renderReborn(ctx, game, entity.time)
   },
 }
 
 // Location tag (bottom-left), the choice as a subtitle (bottom-right), and
 // "Age N" title cards between turns — all fade in after a cut.
-function renderFilmText(ctx, scene) {
+function renderFilmText(ctx, scene, { mouse } = {}) {
   const appear = Math.min(Math.max((scene.cutTime - CUT_SECONDS * 0.5) / 0.4, 0), 1)
   const y = -PANEL_TOP_Z - 46
   if (scene.current && appear > 0) {
@@ -166,15 +228,17 @@ function renderFilmText(ctx, scene) {
     ctx.globalAlpha = appear
     const label = `> ${SCENES[scene.current].label.toUpperCase()}`
     const lw = textWidth(ctx, label, { size: 14, weight: "bold" }) + 36
-    asciiBox(ctx, 14, y, lw, 26, { color: "rgba(92,225,230,0.8)", fill: "rgba(4,4,10,0.85)", size: 13 })
-    glowText(ctx, label, 14 + lw / 2, y + 13, { size: 14, weight: "bold", align: "center", baseline: "middle", color: NEON.cyan, blur: 8 })
+    const tagHot = inRect([14, HEIGHT + y, lw, 26], mouse)
+    asciiBox(ctx, 14, y, lw, 26, { color: tagHot ? NEON.cyan : "rgba(92,225,230,0.8)", fill: "rgba(4,4,10,0.85)", size: 13, glow: tagHot ? 10 : 0 })
+    glowText(ctx, label, 14 + lw / 2, y + 13, { size: 14, weight: "bold", align: "center", baseline: "middle", color: tagHot ? CTA_HOT : NEON.cyan, blur: tagHot ? 14 : 8 })
     if (scene.caption) {
       const line = `${scene.caption.title} -- "${scene.caption.text}"`
       const room = WIDTH - lw - 60
       const size = fitSize(ctx, line, room - 36, { size: 14, min: 10 })
       const cw = Math.min(textWidth(ctx, line, { size }) + 36, room)
-      asciiBox(ctx, WIDTH - 14 - cw, y, cw, 26, { color: "rgba(244,236,255,0.45)", fill: "rgba(4,4,10,0.85)", size: 13 })
-      text(ctx, line, WIDTH - 14 - cw / 2, y + 13, { size, align: "center", baseline: "middle", color: NEON.ink })
+      const capHot = inRect([WIDTH - 14 - cw, HEIGHT + y, cw, 26], mouse)
+      asciiBox(ctx, WIDTH - 14 - cw, y, cw, 26, { color: capHot ? NEON.ink : "rgba(244,236,255,0.45)", fill: "rgba(4,4,10,0.85)", size: 13, glow: capHot ? 8 : 0 })
+      text(ctx, line, WIDTH - 14 - cw / 2, y + 13, { size, align: "center", baseline: "middle", color: capHot ? "#ffffff" : NEON.ink })
     }
     ctx.restore()
   }
@@ -272,7 +336,56 @@ function renderLogo(ctx, cx, y, time) {
   }
 }
 
-function renderTitle(ctx, game, time) {
+/** "> CLICK TO ..." prompt: pulses while idle, holds bright and underlined on hover. */
+function renderCta(ctx, label, cx, y, time, { hot, size, alpha = 1 }) {
+  ctx.save()
+  ctx.globalAlpha = alpha * (hot ? 1 : 0.6 + 0.4 * Math.sin(time * 3))
+  glowText(ctx, `${label}${blink(time) ? "_" : " "}`, cx, y, { size, weight: "bold", align: "center", color: hot ? CTA_HOT : NEON.ink, glow: NEON.cyan, blur: hot ? 24 : 14 })
+  if (hot) {
+    const w = textWidth(ctx, label, { size, weight: "bold" }) + 24
+    asciiRule(ctx, cx - w / 2, y + size + 8, w, { char: "=", ends: "+", size: 13, color: NEON.cyan, glow: 10 })
+  }
+  ctx.restore()
+}
+
+function renderShop(ctx, game, cx, top, hoverIndex) {
+  const { lives, bestScore, legacyPoints } = game.save
+  const [bx, by, bw, bh] = SHOP_BOX
+  asciiBox(ctx, bx, top + by, bw, bh, { color: "rgba(255,216,107,0.7)", fill: "rgba(4,4,10,0.85)", size: 13, title: "LEGACY SHOP // CLICK OR PRESS 1-6", titleColor: NEON.amber })
+  glowText(ctx, `LIVES ${lives}  |  ✦ JOURNAL ${journal(game.save)}%  |  LEGACY ${legacyPoints}  |  BEST ${bestScore}`, cx, top + 336, { size: 15, weight: "bold", align: "center", color: NEON.amber, blur: 8 })
+
+  TUNING.legacy.shop.forEach((item, i) => {
+    const [x, y, w, h] = shopItemRect(i)
+    const owned = game.save.purchases.includes(item.id)
+    const label = `${i + 1} ${item.name} (${owned ? "✓" : item.cost})`
+    const midY = top + y + h / 2
+    if (i !== hoverIndex) {
+      text(ctx, label, x + w / 2, midY, { size: fitSize(ctx, label, w - 12, { size: 13, min: 9 }), align: "center", baseline: "middle", color: NEON.ink })
+      return
+    }
+    // hovered: amber tint, bracket frame and glow
+    ctx.save()
+    ctx.globalAlpha = 0.16
+    ctx.fillStyle = NEON.amber
+    ctx.fillRect(x + 2, top + y, w - 4, h)
+    ctx.restore()
+    const framed = `[ ${label} ]`
+    glowText(ctx, framed, x + w / 2, midY, { size: fitSize(ctx, framed, w - 4, { size: 13, min: 9, weight: "bold" }), weight: "bold", align: "center", baseline: "middle", color: NEON.amber, blur: 12 })
+  })
+
+  // one-line description of the hovered item (or a hint when nothing is hovered)
+  const item = TUNING.legacy.shop[hoverIndex]
+  let info = "Perks apply to every future life -- click an item or press 1-6"
+  let color = NEON.dim
+  if (item) {
+    const { owned, affordable, status } = shopItemStatus(item, game.save)
+    info = `${shopItemEffect(item)}  |  COST ${item.cost}  |  ${status}`
+    color = owned ? NEON.green : affordable ? NEON.amber : NEON.red
+  }
+  text(ctx, info, cx, top + SHOP_INFO_Y, { size: fitSize(ctx, info, bw - 40, { size: 13, min: 9 }), align: "center", baseline: "middle", color })
+}
+
+function renderTitle(ctx, game, time, hover = {}) {
   dim(ctx, 0.45)
   column(ctx, 420, 0.7)
   const cx = WIDTH / 2
@@ -286,25 +399,11 @@ function renderTitle(ctx, game, time) {
   text(ctx, "Every life, you choose how to spend your years.", cx, top + 256, { size: 15, align: "center", color: NEON.dim })
   text(ctx, "You won't know what a choice does... until you've lived it.", cx, top + 278, { size: 15, align: "center", color: NEON.dim })
 
-  const { lives, bestScore, legacyPoints, purchases } = game.save
-  if (lives > 0) {
-    asciiBox(ctx, cx - 340, top + 316, 680, 104, { color: "rgba(255,216,107,0.7)", fill: "rgba(4,4,10,0.85)", size: 13, title: "LEGACY // PRESS 1-6 TO BUY", titleColor: NEON.amber })
-    glowText(ctx, `LIVES ${lives}  |  ✦ JOURNAL ${journal(game.save)}%  |  LEGACY ${legacyPoints}  |  BEST ${bestScore}`, cx, top + 336, { size: 15, weight: "bold", align: "center", color: NEON.amber, blur: 8 })
-    // legacy shop: press 1–6 on the title screen to buy
-    const items = TUNING.legacy.shop.map((item, i) => `${i + 1} ${item.name} (${purchases.includes(item.id) ? "✓" : item.cost})`)
-    const half = Math.ceil(items.length / 2)
-    const rows = [items.slice(0, half).join("   "), items.slice(half).join("   ")]
-    rows.forEach((row, i) => {
-      const size = fitSize(ctx, row, 640, { size: 13, min: 10 })
-      text(ctx, row, cx, top + 368 + i * 20, { size, align: "center", color: NEON.ink })
-    })
-  }
+  const { lives } = game.save
+  if (lives > 0) renderShop(ctx, game, cx, top, hover.shop ?? -1)
 
-  ctx.save()
-  ctx.globalAlpha = 0.65 + 0.35 * Math.sin(time * 3)
   const prompt = lives > 0 ? "> CLICK TO BE BORN AGAIN" : "> CLICK TO BE BORN"
-  glowText(ctx, `${prompt}${blink(time) ? "_" : " "}`, cx, top + 456, { size: 26, weight: "bold", align: "center", color: NEON.ink, glow: NEON.cyan, blur: 14 })
-  ctx.restore()
+  renderCta(ctx, prompt, cx, top + 456, time, { hot: hover.cta, size: 26 })
 }
 
 // An ASCII headstone with the years carved in.
@@ -325,7 +424,7 @@ function renderTombstone(ctx, cx, y, life) {
   text(ctx, `${TUNING.start.age} - ${life.age}`, cx, y + 65, { size: 13, weight: "bold", align: "center", color: NEON.amber })
 }
 
-function renderDeath(ctx, game, time) {
+function renderDeath(ctx, game, time, hover = {}) {
   // fade in over the first second
   const fade = Math.min(game.deadTime, 1)
   ctx.save()
@@ -380,8 +479,8 @@ function renderDeath(ctx, game, time) {
   glowText(ctx, memories, cx, top + 345, { size: memSize, weight: "bold", align: "center", baseline: "middle", color: NEON.magenta, blur: 8 })
 
   if (game.deadTime >= DEAD_CLICK_DELAY) {
-    ctx.globalAlpha = fade * (0.6 + 0.4 * Math.sin(time * 3))
-    glowText(ctx, `> CLICK TO REINCARNATE${blink(time) ? "_" : " "}`, cx, top + 402, { size: 24, weight: "bold", align: "center", color: NEON.ink, glow: NEON.cyan, blur: 14 })
+    ctx.globalAlpha = 1
+    renderCta(ctx, "> CLICK TO REINCARNATE", cx, top + 402, time, { hot: hover.cta, size: 24, alpha: fade })
   }
   ctx.restore()
 }

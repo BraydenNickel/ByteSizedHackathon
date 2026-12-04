@@ -6,9 +6,11 @@ import { sceneForCard } from "@/logic/scenes.js"
 import { PICKS_PER_TURN } from "@/logic/life.js"
 import { CARD_H, CARD_W, CARD_XS, CARD_Z, PLACE_COLORS } from "@/layout.js"
 
-import { asciiBox, effectLines, fitSize, glowText, NEON, STAT_STYLE, text, wrapText } from "./draw.js"
+import { asciiBox, effectLines, fitSize, glowText, NEON, setHover, STAT_STYLE, text, textWidth, wrapText } from "./draw.js"
+import { skillGate } from "./hover.js"
 
 const FRAME_IDLE = "rgba(150,140,210,0.7)"
+const FRAME_HOT = "#9ff8fb" // brighter than NEON.cyan so the hovered card pops
 const GLYPHS = "#@%*+=-:."
 const DEAL_SECONDS = 0.45
 const DEAL_STAGGER = 0.09
@@ -46,7 +48,8 @@ export const Card = {
     const game = api.getEntity("game")
     if (game.state !== "life" || !isInside(entity, position)) return
     const cardId = cardIn(entity, game)
-    if (cardId) api.notify("cardPick", cardId)
+    // a card whose skill requirement isn't met can't be chosen (pickCard would refuse it anyway)
+    if (cardId && skillGate(CARDS_BY_ID[cardId], game.life)?.met !== false) api.notify("cardPick", cardId)
   },
 
   cardChosen(entity, { slot }) {
@@ -64,7 +67,10 @@ export const Card = {
     }
     entity.dealTime += dt
 
-    const locked = !game.life || game.life.picked.length >= PICKS_PER_TURN || game.life.picked.includes(id)
+    const gate = id && game.life ? skillGate(CARDS_BY_ID[id], game.life) : null
+    const locked = !game.life || game.life.picked.length >= PICKS_PER_TURN || game.life.picked.includes(id) || gate?.met === false
+    // Pointer only while a click would actually pick this card.
+    setHover(`card${entity.slot}`, Boolean(id) && entity.hover && !locked && game.turnTimer <= 0 && entity.dealTime > 0)
     const target = entity.hover && !locked ? HOVER_LIFT : 0
     entity.lift += (target - entity.lift) * Math.min(1, dt * 14)
     entity.punch = Math.max(0, entity.punch - dt * 4)
@@ -81,7 +87,9 @@ export const Card = {
 
     const known = game.save.known.includes(card.id)
     const picked = game.life.picked.includes(card.id)
-    const locked = game.life.picked.length >= PICKS_PER_TURN
+    const gate = skillGate(card, game.life)
+    const skillLocked = gate?.met === false && !picked
+    const locked = game.life.picked.length >= PICKS_PER_TURN || skillLocked
 
     ctx.save()
     ctx.globalAlpha = Math.min(t * 2, 1)
@@ -93,7 +101,7 @@ export const Card = {
     const left = -CARD_W / 2
     const top = -CARD_H / 2
     const hot = entity.hover && !locked
-    const frame = picked ? NEON.amber : hot ? NEON.cyan : FRAME_IDLE
+    const frame = picked ? NEON.amber : hot ? FRAME_HOT : FRAME_IDLE
 
     // drop shadow grows as the card lifts
     ctx.fillStyle = "rgba(0,0,0,0.45)"
@@ -103,8 +111,12 @@ export const Card = {
       fill: "rgba(6,6,14,0.94)",
       size: 13,
       style: picked ? "double" : "ascii",
-      glow: picked || hot ? 10 : 0,
+      glow: hot && !picked ? 18 : picked ? 10 : 0,
     })
+    if (hot && !picked) {
+      ctx.fillStyle = "rgba(92,225,230,0.07)"
+      ctx.fillRect(box.x, box.y, box.w, box.h)
+    }
 
     // header band tinted with the place colour, name in bright mono
     ctx.save()
@@ -114,7 +126,18 @@ export const Card = {
     ctx.restore()
     const nameSize = fitSize(ctx, card.name.toUpperCase(), CARD_W - 24, { size: 15, min: 10, weight: "bold" })
     glowText(ctx, card.name.toUpperCase(), 0, top + 19, { size: nameSize, weight: "bold", align: "center", baseline: "middle", color: "#fff", glow: PLACE_COLORS[card.place], blur: 8 })
-    text(ctx, `> ${SCENES[sceneForCard(card)].label.toUpperCase()}`, 0, top + 38, { size: 11, align: "center", color: NEON.cyan })
+    const place = `> ${SCENES[sceneForCard(card)].label.toUpperCase()}`
+    if (gate) {
+      // location and skill requirement share the line: "> OFFICE  [REQ SKL 2 ✓]"
+      const tag = `[${gate.tag}${gate.met ? " ✓" : ""}]`
+      const pw = textWidth(ctx, place, { size: 11 })
+      const tw = textWidth(ctx, tag, { size: 11, weight: "bold" })
+      const x0 = -(pw + 8 + tw) / 2
+      text(ctx, place, x0, top + 38, { size: 11, color: NEON.cyan })
+      text(ctx, tag, x0 + pw + 8, top + 38, { size: 11, weight: "bold", color: gate.met ? STAT_STYLE.skill.color : NEON.red })
+    } else {
+      text(ctx, place, 0, top + 38, { size: 11, align: "center", color: NEON.cyan })
+    }
 
     if (known) {
       effectLines(card.effects).forEach(({ stat, n, label }, i) => {
@@ -146,9 +169,35 @@ export const Card = {
       ctx.fillRect(left + CARD_W - 96, top - 12, 100, 22)
       ctx.shadowBlur = 0
       text(ctx, "[✓ CHOSEN]", left + CARD_W - 46, top - 1, { size: 13, weight: "bold", align: "center", baseline: "middle", color: "#14101e" })
+    } else if (hot) {
+      // "> PRESS n / CLICK" cut into the bottom edge of the frame
+      const hint = `[ > PRESS ${entity.slot + 1} / CLICK ]`
+      const hw = textWidth(ctx, hint, { size: 12, weight: "bold" }) + 8
+      const hy = box.y + box.h
+      ctx.fillStyle = "#04040a"
+      ctx.fillRect(-hw / 2, hy - 8, hw, 16)
+      glowText(ctx, hint, 0, hy, { size: 12, weight: "bold", align: "center", baseline: "middle", color: FRAME_HOT, glow: NEON.cyan, blur: 10 })
     } else if (locked) {
       ctx.fillStyle = "rgba(4,4,10,0.55)"
       ctx.fillRect(box.x - box.cw / 2, box.y - 7, box.w + box.cw, box.h + 14)
+    }
+
+    if (skillLocked) {
+      // can't be chosen with the current skill: a lock badge across the middle
+      const badge = `🔒 ${gate.lock}`
+      const bw = textWidth(ctx, badge, { size: 14, weight: "bold" }) + 24
+      asciiBox(ctx, -bw / 2, top + CARD_H / 2 - 13, bw, 26, { color: STAT_STYLE.skill.color, fill: "rgba(4,4,10,0.92)", size: 13, glow: 8 })
+      glowText(ctx, badge, 0, top + CARD_H / 2, { size: 14, weight: "bold", align: "center", baseline: "middle", color: STAT_STYLE.skill.color, blur: 8 })
+    }
+
+    if (entity.hover && gate && !picked) {
+      // hover explains the requirement, cut into the top edge of the frame
+      const why = `[ ${gate.explain} ]`
+      const size = fitSize(ctx, why, CARD_W - 12, { size: 11, min: 8, weight: "bold" })
+      const ww = textWidth(ctx, why, { size, weight: "bold" }) + 6
+      ctx.fillStyle = "#04040a"
+      ctx.fillRect(-ww / 2, box.y - 8, ww, 16)
+      text(ctx, why, 0, box.y, { size, weight: "bold", align: "center", baseline: "middle", color: gate.met ? STAT_STYLE.skill.color : NEON.red })
     }
 
     ctx.restore()

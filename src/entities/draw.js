@@ -25,6 +25,24 @@ export const STAT_STYLE = {
   skill: { icon: "SKL", color: NEON.blue },
 }
 
+// --- Pointer cursor -----------------------------------------------------------
+// Each clickable element owns a key (e.g. "card2", "overlay", "codex"); the page
+// shows a pointer while any key is on. Sets both document.body and the canvas
+// inline style, so it wins over the stylesheet's `canvas { cursor: default }`.
+const hovered = new Set()
+let cursor = ""
+
+export function setHover(key, on) {
+  if (on) hovered.add(key)
+  else hovered.delete(key)
+  const next = hovered.size ? "pointer" : ""
+  if (next === cursor || typeof document === "undefined") return
+  cursor = next
+  if (document.body) document.body.style.cursor = next
+  const canvas = document.getElementById("canvas")
+  if (canvas) canvas.style.cursor = next
+}
+
 export function text(ctx, value, x, y, { size = 16, color = "#fff", align = "left", weight = "normal", baseline = "top", font = MONO } = {}) {
   ctx.save()
   ctx.font = `${weight} ${size}px ${font}`
