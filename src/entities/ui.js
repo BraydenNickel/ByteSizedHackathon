@@ -2,7 +2,9 @@
 import { ACHIEVEMENTS } from "@/data/achievements.js"
 import { CARDS } from "@/data/cards.js"
 import { EVENTS } from "@/data/events.js"
+import { TUNING } from "@/data/tuning.js"
 import { PICKS_PER_TURN } from "@/logic/life.js"
+import { journalProgress } from "@/logic/memory.js"
 import { COLORS, HEIGHT, PANEL_TOP_Z, WIDTH } from "@/layout.js"
 import { drawFrame } from "@/sprites/render-pixel-sprite.js"
 import { SPRITES } from "@/sprites/registry.js"
@@ -11,7 +13,9 @@ import { roundRect, text } from "./draw.js"
 import { DEAD_CLICK_DELAY } from "./game-flow.js"
 import { lifeStage } from "./world.js"
 
-const TOTAL_MEMORIES = CARDS.length + EVENTS.length
+const ENDING_COUNT = 4
+const TOTAL_MEMORIES = CARDS.length + EVENTS.length + ENDING_COUNT
+const journal = (save) => journalProgress(save, CARDS.length + EVENTS.length, ENDING_COUNT)
 const DELTA_SECONDS = 1.6
 const TOAST_SECONDS = 3.2
 const TOAST_SLIDE = 0.25
@@ -93,12 +97,12 @@ export const Hud = {
     ctx.arc(rx, 26, 15, -Math.PI / 2, -Math.PI / 2 + ratio * Math.PI * 2)
     ctx.stroke()
     text(ctx, "✦", rx, 18, { size: 14, align: "center", color: COLORS.memory })
-    text(ctx, `${save.known.length}/${TOTAL_MEMORIES}`, rx - 26, 18, { size: 16, weight: "bold", color: COLORS.memory, align: "right" })
+    text(ctx, `${save.known.length}/${TOTAL_MEMORIES} · ${journal(save)}%`, rx - 26, 18, { size: 16, weight: "bold", color: COLORS.memory, align: "right" })
 
     // pick prompt above the cards
     if (game.state === "life") {
       const picks = life.picked.length
-      const prompt = picks >= PICKS_PER_TURN ? "Living out these years..." : `Choose how to spend the next 4 years  (${picks}/${PICKS_PER_TURN})`
+      const prompt = picks >= PICKS_PER_TURN ? "Living out these years..." : `Choose how to spend your years  (${picks}/${PICKS_PER_TURN})`
       text(ctx, prompt, WIDTH / 2, HEIGHT - PANEL_TOP_Z + 6, { size: 13, align: "center", color: picks >= PICKS_PER_TURN ? COLORS.memory : COLORS.dim })
     }
   },
@@ -194,10 +198,15 @@ function renderTitle(ctx, game, time) {
   text(ctx, "Every life, you choose how to spend your years.", cx, top + 290, { size: 18, align: "center", color: COLORS.dim })
   text(ctx, "You won't know what a choice does... until you've lived it.", cx, top + 316, { size: 18, align: "center", color: COLORS.dim })
 
-  const { lives, known, bestScore } = game.save
+  const { lives, bestScore, legacyPoints, purchases } = game.save
   if (lives > 0) {
-    roundRect(ctx, cx - 250, top + 368, 500, 40, 20, "rgba(255,216,107,0.1)", "rgba(255,216,107,0.4)")
-    text(ctx, `Lives lived: ${lives}   ✦ Memories: ${known.length}/${TOTAL_MEMORIES}   Best: ${bestScore}`, cx, top + 379, { size: 17, align: "center", color: COLORS.money })
+    roundRect(ctx, cx - 280, top + 352, 560, 64, 20, "rgba(255,216,107,0.1)", "rgba(255,216,107,0.4)")
+    text(ctx, `Lives ${lives}   ✦ Journal ${journal(game.save)}%   Legacy ${legacyPoints}   Best ${bestScore}`, cx, top + 360, { size: 17, align: "center", color: COLORS.money })
+    // legacy shop: press 1–6 on the title screen to buy
+    const shop = TUNING.legacy.shop
+      .map((item, i) => `${i + 1} ${item.name} (${purchases.includes(item.id) ? "✓" : item.cost}`)
+      .join(")  ") + ")"
+    text(ctx, shop, cx, top + 388, { size: 12, align: "center", color: COLORS.dim })
   }
 
   ctx.save()
@@ -216,20 +225,27 @@ function renderDeath(ctx, game, time) {
   const cx = WIDTH / 2
   const top = -HEIGHT + 25
   const { life } = game
-  const cause = life.health <= 0 ? "Your body gave out." : "You passed peacefully of old age."
+  const cause = {
+    "health-crisis": "Your body gave out.",
+    "old-age": "You passed peacefully of old age.",
+    millionaire: "You built a fortune before your time ran out.",
+    "early-death": "Your life ended unexpectedly.",
+  }[life.ending] ?? "Your life came to a close."
+  const report = game.report ?? {}
+  const goals = life.completedAmbitions.map((id) => life.ambitions.find((item) => item.id === id)?.name).filter(Boolean)
   const names = life.achievements.map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.name).filter(Boolean)
 
   // tombstone with the years carved in
   sprite(ctx, "tombstone", cx, top + 150, { scale: 9, time })
   text(ctx, "R.I.P.", cx, top + 70, { size: 16, weight: "bold", align: "center", color: "#3b3550" })
-  text(ctx, `18 – ${life.age}`, cx, top + 112, { size: 14, weight: "bold", align: "center", color: "#3b3550" })
+  text(ctx, `${TUNING.start.age} – ${life.age}`, cx, top + 112, { size: 14, weight: "bold", align: "center", color: "#3b3550" })
 
   text(ctx, `Life #${life.lifeNumber} ended at age ${life.age}`, cx, top + 170, { size: 34, weight: "bold", align: "center", color: COLORS.ink })
   text(ctx, cause, cx, top + 214, { size: 18, align: "center", color: COLORS.dim })
 
   // score counts up
   const shownScore = Math.round(game.score * Math.min(game.deadTime / 1.2, 1))
-  text(ctx, `Life Score: ${shownScore}`, cx, top + 252, { size: 32, weight: "bold", align: "center", color: COLORS.money })
+  text(ctx, `Life Score: ${shownScore}   ·   Legacy +${report.total ?? 0}`, cx, top + 252, { size: 32, weight: "bold", align: "center", color: COLORS.money })
   if (game.newBest && game.deadTime > 1.2) {
     ctx.save()
     ctx.globalAlpha = 0.7 + 0.3 * Math.sin(time * 6)
@@ -238,10 +254,11 @@ function renderDeath(ctx, game, time) {
   }
 
   text(ctx, `$ ${life.money}    ☺ ${life.happiness}    ★ ${life.skill}`, cx, top + 324, { size: 19, align: "center", color: COLORS.ink })
-  text(ctx, names.length ? `🏆 ${names.join(" · ")}` : "No achievements this time.", cx, top + 358, { size: 16, align: "center", color: COLORS.money })
+  text(ctx, names.length ? `🏆 ${names.join(" · ")}` : "No achievements this time.", cx, top + 350, { size: 16, align: "center", color: COLORS.money })
+  text(ctx, `Legacy: age ${report.agePoints ?? 0} · stats ${report.statPoints ?? 0} · discoveries ${report.discoveryPoints ?? 0} · goals ${report.ambitionPoints ?? 0}`, cx, top + 372, { size: 13, align: "center", color: COLORS.dim })
 
   roundRect(ctx, cx - 230, top + 394, 460, 44, 22, "rgba(200,107,255,0.12)", "rgba(200,107,255,0.5)")
-  text(ctx, `✦ You will remember ${game.learnedThisLife} new things.`, cx, top + 405, { size: 20, weight: "bold", align: "center", color: COLORS.memory })
+  text(ctx, `✦ ${game.learnedThisLife} new memories · Journal ${journal(game.save)}%${goals.length ? ` · Goals: ${goals.join(", ")}` : ""}`, cx, top + 405, { size: 20, weight: "bold", align: "center", color: COLORS.memory })
 
   if (game.deadTime >= DEAD_CLICK_DELAY) {
     ctx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 3)

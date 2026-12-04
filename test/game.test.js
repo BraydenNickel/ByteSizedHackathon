@@ -3,7 +3,8 @@ import { beforeEach, describe, test } from "vitest"
 
 import { createConfig } from "@/game.js"
 import { DEAD_CLICK_DELAY, REBORN_SECONDS, TURN_PAUSE } from "@/entities/game-flow.js"
-import { START, YEARS_PER_TURN } from "@/logic/life.js"
+import { CARDS_BY_ID } from "@/data/cards.js"
+import { START } from "@/logic/life.js"
 
 const CLICK = [480, 0, 300]
 
@@ -28,7 +29,7 @@ describe("reincarnation loop", () => {
     game.check(life.hand.length === 4, "with four cards")
   })
 
-  test("two picks end the year: older, and both cards are remembered", () => {
+  test("two picks end the turn: older by both cards' years, and both are remembered", () => {
     game.notify("mouseClick", CLICK).step()
     const [a, b] = game.entity("game").life.hand
 
@@ -36,7 +37,8 @@ describe("reincarnation loop", () => {
     game.advance(TURN_PAUSE + 0.2)
 
     const { life, save } = game.entity("game")
-    game.check(life.age === START.age + YEARS_PER_TURN, "four years pass")
+    const years = CARDS_BY_ID[a].years + CARDS_BY_ID[b].years
+    game.check(life.age === START.age + years, "each card's years pass")
     game.check(save.known.includes(a) && save.known.includes(b), "both cards are memories now")
   })
 
@@ -58,7 +60,7 @@ describe("reincarnation loop", () => {
     const { state, life, save } = game.entity("game")
     game.check(state === "life", "reborn into a new life")
     game.check(life.lifeNumber === 2, "life #2")
-    game.check(life.health === START.health, "with fresh stats")
+    game.check(life.age === START.age && life.health >= START.health, "with fresh stats")
     game.check(save.known.includes(a), "but still remembering the first card")
   })
 })
