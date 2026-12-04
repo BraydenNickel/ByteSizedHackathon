@@ -191,10 +191,12 @@ function glow(ctx, col, row, value, color) {
   ctx.restore()
 }
 
-function effectsText(effects = {}) {
+// "+260$ -5CHA". A stat STAT_STYLE doesn't know yet (e.g. a new "connections")
+// falls back to its first three letters, so new content never breaks the codex.
+export function effectsText(effects = {}) {
   return Object.entries(effects)
-    .filter(([, n]) => n)
-    .map(([stat, n]) => `${n > 0 ? "+" : ""}${n}${STAT_STYLE[stat].icon}`)
+    .filter(([, n]) => typeof n === "number" && n)
+    .map(([stat, n]) => `${n > 0 ? "+" : ""}${n}${STAT_STYLE[stat]?.icon ?? stat.slice(0, 3).toUpperCase()}`)
     .join(" ")
 }
 

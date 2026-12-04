@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest"
 import { AGE_BANDS, CARDS } from "@/data/cards.js"
 import { EVENTS } from "@/data/events.js"
 import { codexPages, codexTotals, ENDINGS, turnPage } from "@/logic/codex.js"
+import { effectsText } from "@/entities/codex.js"
 import { emptySave } from "@/logic/memory.js"
 
 const DATA = { cards: CARDS, events: EVENTS, bands: AGE_BANDS }
@@ -57,5 +58,19 @@ describe("turnPage", () => {
 
   test("no pages means page 0", () => {
     expect(turnPage(3, 1, 0)).toBe(0)
+  })
+})
+
+describe("effectsText", () => {
+  test("labels known stats with their short names", () => {
+    expect(effectsText({ money: 260, health: -2 })).toBe("+260$ -2HP")
+  })
+
+  test("a stat without a style falls back to three letters instead of crashing", () => {
+    expect(effectsText({ connections: 3 })).toBe("+3CON")
+  })
+
+  test("skips zeros and non-numbers", () => {
+    expect(effectsText({ money: 0, partner: true, skill: 1 })).toBe("+1SKL")
   })
 })
