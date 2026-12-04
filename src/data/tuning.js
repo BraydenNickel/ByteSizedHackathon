@@ -21,6 +21,9 @@ export const TUNING = {
     { id: "healthy-routine", when: (life) => life.health > 65 && life.happiness > 55, effects: { health: 1 } },
   ],
   millionaire: { money: 1000000, maxAge: 40 },
+  // Life Score = age + happiness*h + skill*s + min(money/moneyPer, moneyCap) + achievements*a.
+  // Tuned with `bun run balance` so a typical life scores 150–300.
+  score: { happiness: 0.5, skill: 2, moneyPer: 1000, moneyCap: 60, achievement: 25 },
   legacy: {
     agePointEvery: 10,
     statPointEvery: 20,

@@ -250,7 +250,9 @@ export function applyAmbitions(life) {
 }
 
 export function lifeScore(life) {
-  return life.age + life.happiness + life.skill * 5 + Math.floor(life.money / 100) + life.achievements.length * 25
+  const w = TUNING.score
+  const money = Math.min(Math.floor(Math.max(0, life.money) / w.moneyPer), w.moneyCap)
+  return Math.round(life.age + life.happiness * w.happiness + life.skill * w.skill + money + life.achievements.length * w.achievement)
 }
 
 export function awardAchievements(life, achievements) {

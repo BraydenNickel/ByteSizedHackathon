@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "balance": "bun scripts/balance.js"
+    "balance": "bun scripts/balance.js",
+    "balance:targets": "bun scripts/balance-targets.js"
   },
   "dependencies": {
     "@inglorious/engine": "^24.11.0",

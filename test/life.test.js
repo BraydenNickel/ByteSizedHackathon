@@ -97,15 +97,21 @@ describe("checkDeath", () => {
 })
 
 describe("lifeScore", () => {
-  test("age + happiness + skill*5 + money/100 + achievements*25", () => {
+  test("age + happiness/2 + skill*2 + money/1000 (capped) + achievements*25", () => {
     const life = {
       ...createLife(1),
       age: 60,
       happiness: 40,
       skill: 4,
-      money: 1250,
+      money: 12500,
       achievements: ["a", "b"],
     }
-    expect(lifeScore(life)).toBe(60 + 40 + 20 + 12 + 50)
+    expect(lifeScore(life)).toBe(60 + 20 + 8 + 12 + 50)
+  })
+
+  test("caps money points so a millionaire stays on the same scale", () => {
+    const base = { ...createLife(1), age: 70, happiness: 50, skill: 0, achievements: [] }
+    expect(lifeScore({ ...base, money: 5000000 })).toBe(70 + 25 + 60)
+    expect(lifeScore({ ...base, money: -900 })).toBe(70 + 25)
   })
 })

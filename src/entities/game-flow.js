@@ -7,6 +7,7 @@ import { DEV_LOG_CONFIG } from "@/data/dev-logging.js"
 import { CARDS, CARDS_BY_ID } from "@/data/cards.js"
 import { EVENTS, EVENTS_BY_ID } from "@/data/events.js"
 import { applyAmbitions, applyEffects, awardAchievements, createLife, drawHand, endTurn, endingForLife, getChoiceFilterReasons, lifeScore, pickCard, PICKS_PER_TURN } from "@/logic/life.js"
+import { demoHand } from "@/logic/demo.js"
 import { calculateLegacyReport, isKnown, journalProgress, recordEnding, remember, spendLegacy, writeSave } from "@/logic/memory.js"
 import { createSeededRandom } from "@/logic/rng.js"
 import { beginTrace, endTrace, log, setLogContext } from "@/logic/logger.js"
@@ -18,7 +19,8 @@ export const TURN_PAUSE = 1.4
 export const REBORN_SECONDS = 2.5
 export const DEAD_CLICK_DELAY = 2 // long enough that a stray card click can't skip the death screen
 
-const storage = () => globalThis.localStorage
+// Demo runs never touch the player's real save.
+const storage = (entity) => entity.demo ? null : globalThis.localStorage
 
 export const Game = [
   fsm({
@@ -39,14 +41,14 @@ export const Game = [
           return
         }
         entity.save = result.save
-        writeSave(storage(), entity.save)
+        writeSave(storage(entity), entity.save)
         api.notify("toast", { text: `Purchased: ${item.name}`, color: "#ffd86b" })
       },
       legacySpend(entity, itemId, api) {
         const result = spendLegacy(entity.save, itemId)
         if (!result.purchased) return
         entity.save = result.save
-        writeSave(storage(), entity.save)
+        writeSave(storage(entity), entity.save)
         api.notify("toast", { text: `Legacy spent: ${itemId}`, color: "#ffd86b" })
       },
     },
@@ -81,9 +83,9 @@ export const Game = [
         const cardId = entity.life?.hand?.[Number(code.slice(-1)) - 1]
         if (cardId) api.notify("cardPick", cardId)
       },
-      // DEV ONLY: press K to die now (for testing the death/reborn screens).
+      // DEV and ?demo only: press K to die now (death/reborn screens, live demos).
       keyboardKeyUp(entity, code, api) {
-        if (!import.meta.env?.DEV || code !== "KeyK") return
+        if (!(import.meta.env?.DEV || entity.demo) || code !== "KeyK") return
         entity.life = { ...entity.life, health: -100, picked: [] }
         finishTurn(entity, api)
       },
@@ -138,7 +140,9 @@ function beginLife(entity, api) {
     log("info", "legacy", "Legacy perk applied", { itemId: item.id, effects: item.effects, before: statsOf(before), after: statsOf(life) })
   }
   life.ambitions = sample(entity.rng, AMBITIONS, 3)
-  life.hand = drawHand(entity.rng, CARDS, undefined, life, entity.save)
+  life.hand = entity.demo
+    ? demoHand(entity.rng, CARDS, life, entity.save)
+    : drawHand(entity.rng, CARDS, undefined, life, entity.save)
   log("info", "ambitions", "Ambitions offered", { offered: life.ambitions.map(({ id, name }) => ({ id, name })), chosen: null, resolution: "the current game tracks all three; no single-choice control exists" })
   entity.life = life
   entity.learnedThisLife = 0
@@ -146,7 +150,7 @@ function beginLife(entity, api) {
   entity.report = null
   entity.lifeSceneStartedAt = now()
   entity.state = "life"
-  writeSave(storage(), entity.save)
+  writeSave(storage(entity), entity.save)
   api.notify("toast", { text: `Background: ${life.backgroundName}`, color: "#c86bff" })
   api.notify("toast", { text: `Ambitions: ${life.ambitions.map((item) => item.name).join(" · ")}`, color: "#ffd86b" })
   log("info", "sceneFlow", "Life scene started", { from: previousState, to: "life", lifeNumber: life.lifeNumber, montage: "none; no montage assets are configured", seed: life.seed })
@@ -221,7 +225,7 @@ function finishLife(entity, life, api) {
   log("info", "death", "End-of-life trace", { seed: life.seed, finalStats: statsOf(life), ending: life.ending, timeline: life.timeline })
   log("info", "sceneFlow", "Life scene ended", { from: "life", to: "dead", elapsedMs: entity.lifeSceneStartedAt == null ? null : now() - entity.lifeSceneStartedAt, montage: "none; no montage assets are configured", fallback: "existing death overlay" })
   log("info", "summary", "Life summary", { lifeNumber: life.lifeNumber, age: life.age, ending: life.ending, stats: statsOf(life), seed: life.seed, legacyPoints: report.total })
-  writeSave(storage(), entity.save)
+  writeSave(storage(entity), entity.save)
   entity.deadTime = 0
   entity.deadSceneStartedAt = now()
   entity.state = "dead"
@@ -238,7 +242,7 @@ function learn(entity, id, name, api) {
   entity.learnedThisLife += 1
   const completion = journalProgress(save, CARDS.length + EVENTS.length, 5)
   log("info", "journal", "New discovery recorded", { id, name, completionPercent: completion })
-  writeSave(storage(), save)
+  writeSave(storage(entity), save)
   api.notify("toast", { text: `✦ New memory: ${name}`, color: "#c86bff" })
   api.notify("memoryLearned", { id, name })
 }
