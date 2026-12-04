@@ -11,11 +11,13 @@
 2. Full-screen the browser and unmute the audio.
 3. Do one practice run, then reload.
 
+**Controls:** click a card or press **1–4** to pick it. **C** (or the Memories button) opens the Memories codex on the title screen; **←/→** turn pages and **Esc** closes it. **M** mutes. Taps work on phones.
+
 ## The script
 
 | Time | On screen | Do | Say |
 |---|---|---|---|
-| 0:00–0:08 | Title screen | Click to start | "This is a life sim where you can't see what your choices do. At least not the first time." |
+| 0:00–0:08 | Title screen, then the Memories codex (all `???`) | Press **C**, then **Esc**, then click to start | "This is a life sim where you can't see what your choices do. My memory is empty: every page is a question mark." |
 | 0:08–0:25 | **Life 1.** Every card shows `???` | Pick 2 cards, let the year play out, pick 2 more. **Remember which ones you picked.** | "Every card is a mystery. Night school? Crypto? I have no idea what it'll cost me. I'm just going to live." |
 | 0:25–0:32 | Stats change, "new memory" toasts appear | Point at the toasts | "Each choice I live becomes a memory that I keep forever." |
 | 0:32–0:40 | Death screen and score | Press **K**, wait 2 s, click | "And then you die. Normally a life lasts 60 to 90 years and scores 150 to 300 points. We'll skip ahead." |
@@ -27,7 +29,8 @@
 
 - **No revealed card in life 2:** you didn't pick a young-adult card in life 1. Reload and pick at least 2 cards before pressing K.
 - **K does nothing:** check that `?demo` is in the URL (without it, K only works in `bun run dev`).
-- **Running long:** cut the 0:25–0:32 beat. The `???` versus revealed contrast in life 2 is the moment that matters.
+- **Codex isn't there (C does nothing):** the polish-p1 branch isn't merged; skip that beat and just click to start.
+- **Running long:** cut the 0:25–0:32 beat or the codex peek. The `???` versus revealed contrast in life 2 is the moment that matters.
 
 ## Backup numbers (from `bun run balance`)
 
