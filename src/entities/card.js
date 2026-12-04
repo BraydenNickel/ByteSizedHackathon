@@ -1,12 +1,15 @@
 // Four fixed card slots (card0..card3). Each draws game.life.hand[slot].
 // Unknown cards show "???" — the reincarnation hook.
 import { CARDS_BY_ID } from "@/data/cards.js"
+import { SCENES } from "@/data/scenes.js"
+import { sceneForCard } from "@/logic/scenes.js"
 import { PICKS_PER_TURN } from "@/logic/life.js"
-import { CARD_H, CARD_W, CARD_XS, CARD_Z, COLORS, PLACE_COLORS } from "@/layout.js"
+import { CARD_H, CARD_W, CARD_XS, CARD_Z, PLACE_COLORS } from "@/layout.js"
 
-import { formatEffects, roundRect, text } from "./draw.js"
+import { asciiBox, effectLines, fitSize, glowText, NEON, STAT_STYLE, text, wrapText } from "./draw.js"
 
-const STAT_COLOR = { "♥": COLORS.health, $: COLORS.money, "☺": COLORS.happiness, "★": COLORS.skill }
+const FRAME_IDLE = "rgba(150,140,210,0.7)"
+const GLYPHS = "#@%*+=-:."
 const DEAL_SECONDS = 0.45
 const DEAL_STAGGER = 0.09
 const HOVER_LIFT = 10
@@ -24,6 +27,14 @@ function cardIn(entity, game) {
 function easeOutBack(t) {
   const c = 1.7
   return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2
+}
+
+// A short line of flickering glyphs: the memory that isn't there yet.
+function scramble(time, slot) {
+  const tick = Math.floor(time * 8)
+  let out = ""
+  for (let i = 0; i < 13; i++) out += GLYPHS[(i * 7 + slot * 3 + tick * (i % 3 + 1)) % GLYPHS.length]
+  return out
 }
 
 export const Card = {
@@ -81,41 +92,63 @@ export const Card = {
 
     const left = -CARD_W / 2
     const top = -CARD_H / 2
-    const border = picked ? "#ffd86b" : entity.hover && !locked ? "#ffffff" : "#4a4170"
+    const hot = entity.hover && !locked
+    const frame = picked ? NEON.amber : hot ? NEON.cyan : FRAME_IDLE
 
     // drop shadow grows as the card lifts
-    roundRect(ctx, left + 4, top + 6 + entity.lift * 0.4, CARD_W, CARD_H, 14, "rgba(0,0,0,0.35)")
-    roundRect(ctx, left, top, CARD_W, CARD_H, 14, "#2a2445", border)
-    roundRect(ctx, left, top, CARD_W, 34, [14, 14, 0, 0], PLACE_COLORS[card.place])
+    ctx.fillStyle = "rgba(0,0,0,0.45)"
+    ctx.fillRect(left + 4, top + 6 + entity.lift * 0.4, CARD_W, CARD_H)
+    const box = asciiBox(ctx, left, top, CARD_W, CARD_H, {
+      color: frame,
+      fill: "rgba(6,6,14,0.94)",
+      size: 13,
+      style: picked ? "double" : "ascii",
+      glow: picked || hot ? 10 : 0,
+    })
 
-    text(ctx, card.name, 0, top + 9, { size: 16, weight: "bold", align: "center", color: "#fff" })
-    text(ctx, card.place.toUpperCase(), 0, top + 42, { size: 11, align: "center", color: COLORS.dim })
+    // header band tinted with the place colour, name in bright mono
+    ctx.save()
+    ctx.globalAlpha *= 0.55
+    ctx.fillStyle = PLACE_COLORS[card.place]
+    ctx.fillRect(box.x + box.cw, box.y + 7, box.w - box.cw * 2, 24)
+    ctx.restore()
+    const nameSize = fitSize(ctx, card.name.toUpperCase(), CARD_W - 24, { size: 15, min: 10, weight: "bold" })
+    glowText(ctx, card.name.toUpperCase(), 0, top + 19, { size: nameSize, weight: "bold", align: "center", baseline: "middle", color: "#fff", glow: PLACE_COLORS[card.place], blur: 8 })
+    text(ctx, `> ${SCENES[sceneForCard(card)].label.toUpperCase()}`, 0, top + 38, { size: 11, align: "center", color: NEON.cyan })
 
     if (known) {
-      formatEffects(card.effects).forEach((line, i) => {
-        const icon = line.split(" ").at(-1)
-        text(ctx, line, 0, top + 64 + i * 24, { size: 20, weight: "bold", align: "center", color: STAT_COLOR[icon] })
+      effectLines(card.effects).forEach(({ stat, n, label }, i) => {
+        glowText(ctx, label, 0, top + 60 + i * 24, { size: 19, weight: "bold", align: "center", color: n > 0 ? STAT_STYLE[stat].color : "#ff8080", blur: 6 })
       })
-      text(ctx, card.text, 0, top + CARD_H - 24, { size: 12, align: "center", color: COLORS.dim })
+      const lines = wrapText(ctx, card.text, CARD_W - 28, { size: 11, maxLines: 2 })
+      lines.forEach((line, i) => {
+        text(ctx, line, 0, top + CARD_H - 22 - (lines.length - 1 - i) * 13, { size: 11, align: "center", color: NEON.dim, baseline: "middle" })
+      })
     } else {
-      // gently pulsing question marks
+      // gently pulsing, glowing question marks over a line of scrambled memory
       const pulse = 1 + Math.sin(entity.dealTime * 4 + entity.slot) * 0.06
       ctx.save()
-      ctx.translate(0, top + 98)
+      ctx.translate(0, top + 92)
       ctx.scale(pulse, pulse)
-      text(ctx, "???", 0, -22, { size: 42, weight: "bold", align: "center", color: COLORS.memory })
+      glowText(ctx, "???", 0, 0, { size: 46, weight: "bold", align: "center", baseline: "middle", color: NEON.magenta, blur: 18 + Math.sin(entity.dealTime * 4) * 6 })
       ctx.restore()
-      text(ctx, "Not yet remembered", 0, top + CARD_H - 24, { size: 12, align: "center", color: COLORS.dim })
+      text(ctx, scramble(entity.dealTime, entity.slot), 0, top + 128, { size: 12, align: "center", color: "rgba(200,107,255,0.55)" })
+      text(ctx, "NOT YET REMEMBERED", 0, top + CARD_H - 22, { size: 11, align: "center", baseline: "middle", color: NEON.dim })
     }
 
     if (picked) {
       // Light dim + a corner badge, so the effects stay readable.
       ctx.fillStyle = "rgba(0,0,0,0.2)"
-      ctx.fillRect(left, top + 34, CARD_W, CARD_H - 34)
-      roundRect(ctx, left + CARD_W - 92, top - 12, 96, 24, 12, "#ffd86b")
-      text(ctx, "✓ CHOSEN", left + CARD_W - 44, top - 7, { size: 13, weight: "bold", align: "center", color: "#1b1426" })
+      ctx.fillRect(box.x, top + 34, box.w, box.h - 34)
+      ctx.fillStyle = NEON.amber
+      ctx.shadowColor = NEON.amber
+      ctx.shadowBlur = 12
+      ctx.fillRect(left + CARD_W - 96, top - 12, 100, 22)
+      ctx.shadowBlur = 0
+      text(ctx, "[✓ CHOSEN]", left + CARD_W - 46, top - 1, { size: 13, weight: "bold", align: "center", baseline: "middle", color: "#14101e" })
     } else if (locked) {
-      roundRect(ctx, left, top, CARD_W, CARD_H, 14, "rgba(13,11,26,0.5)")
+      ctx.fillStyle = "rgba(4,4,10,0.55)"
+      ctx.fillRect(box.x - box.cw / 2, box.y - 7, box.w + box.cw, box.h + 14)
     }
 
     ctx.restore()

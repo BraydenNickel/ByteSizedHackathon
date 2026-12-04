@@ -3,20 +3,13 @@
 import { emitBurst, particles } from "@inglorious/engine/behaviors/particles.js"
 import { renderParticles } from "@inglorious/renderer-2d/particles.js"
 
-import { CARD_XS, CARD_Z, COLORS, GROUND_Z, HEIGHT, PLACE_COLORS, PLACE_X, WIDTH } from "@/layout.js"
+import { CARD_XS, CARD_Z, COLORS, GROUND_Z, HEIGHT, PLACE_COLORS, STAGE_X, WIDTH } from "@/layout.js"
 import { renderPixelSprite } from "@/sprites/render-pixel-sprite.js"
 
-import { text } from "./draw.js"
-
-const STAT_STYLE = {
-  health: { icon: "♥", color: COLORS.health },
-  money: { icon: "$", color: COLORS.money },
-  happiness: { icon: "☺", color: COLORS.happiness },
-  skill: { icon: "★", color: COLORS.skill },
-}
+import { glowText, STAT_STYLE, text } from "./draw.js"
 
 // --- Particles ---------------------------------------------------------------
-// Two pools: "sparks" draws above the world, "smoke" behind the person.
+// "sparks" draws above the world.
 export const Particles = [{ render: renderParticles }, particles()]
 
 /** Listens to game events and turns them into particle bursts. */
@@ -80,7 +73,7 @@ export const Effects = {
     emitBurst(api, {
       into: "sparks",
       count: 50,
-      position: [PLACE_X.home, 0, GROUND_Z + 30],
+      position: [STAGE_X, 0, GROUND_Z + 30],
       spread: [30, 0, 30],
       acceleration: [[-300, 0, -200], [300, 0, 300]],
       lifetime: [0.4, 1],
@@ -103,22 +96,6 @@ export const Effects = {
         acceleration: [[-20, 0, -60], [20, 0, 10]],
         lifetime: [0.4, 0.9],
         tint: entity.time % 0.2 < 0.1 ? "#bfe9ff" : "#7fc8f0",
-      })
-    }
-
-    // chimney smoke from home
-    entity.smokeTimer -= dt
-    if (entity.smokeTimer <= 0) {
-      entity.smokeTimer = 0.25
-      emitBurst(api, {
-        into: "smoke",
-        count: 1,
-        position: [PLACE_X.home + 22, 0, GROUND_Z + 56],
-        spread: [2, 0, 2],
-        acceleration: [[4, 0, 20], [18, 0, 40]],
-        lifetime: [1.6, 2.4],
-        opacity: 0.6,
-        tint: "#e8e4f0",
       })
     }
   },
@@ -166,7 +143,7 @@ export const Floaters = {
     const items = Object.entries(delta).map(([stat, n], i) => ({
       text: `${n > 0 ? "+" : ""}${n} ${STAT_STYLE[stat].icon}`,
       color: n > 0 ? STAT_STYLE[stat].color : "#ff8080",
-      x: x + (i - (Object.keys(delta).length - 1) / 2) * 52,
+      x: x + (i - (Object.keys(delta).length - 1) / 2) * 84,
       z: GROUND_Z + 90,
       age: -i * 0.08,
     }))
@@ -187,8 +164,8 @@ export const Floaters = {
       ctx.globalAlpha = 1 - t * t
       ctx.translate(item.x, -(item.z + t * 60))
       ctx.scale(pop, pop)
-      text(ctx, item.text, 2, 2, { size: 18, weight: "bold", align: "center", color: "rgba(0,0,0,0.6)" })
-      text(ctx, item.text, 0, 0, { size: 18, weight: "bold", align: "center", color: item.color })
+      text(ctx, item.text, 2, 2, { size: 18, weight: "bold", align: "center", color: "rgba(0,0,0,0.75)" })
+      glowText(ctx, item.text, 0, 0, { size: 18, weight: "bold", align: "center", color: item.color, blur: 8 })
       ctx.restore()
     }
   },
