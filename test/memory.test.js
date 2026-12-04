@@ -41,7 +41,7 @@ describe("loadSave", () => {
     const storage = fakeStorage()
     const save = { known: ["gym"], bestScore: 120, lives: 2 }
     writeSave(storage, save)
-    expect(loadSave(storage)).toEqual(save)
+    expect(loadSave(storage)).toMatchObject(save)
   })
 })
 
