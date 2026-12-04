@@ -84,7 +84,8 @@ describe("codex hover", () => {
     game.check(document.body.style.cursor === "pointer", "pointer cursor")
 
     game.notify("mouseMove", CLICK).step()
-    game.check(game.entity("codex").hover === null && document.body.style.cursor === "", "cleared off the button")
+    // the rest of the title screen is clickable too (starts a life), so the pointer stays
+    game.check(game.entity("codex").hover === null, "cleared off the button")
   })
 
   test("arrows and entries are hover targets inside the open codex", () => {

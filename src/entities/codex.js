@@ -10,7 +10,7 @@ import { EVENTS } from "@/data/events.js"
 import { codexPages, codexTotals, turnPage } from "@/logic/codex.js"
 import { HEIGHT, PLACE_COLORS, WIDTH } from "@/layout.js"
 
-import { asciiBar, MONO, NEON, STAT_STYLE } from "./draw.js"
+import { asciiBar, MONO, NEON, setHover, STAT_STYLE } from "./draw.js"
 
 const CELL_W = 9
 const CELL_H = 18
@@ -67,16 +67,6 @@ export function hoverTarget(open, position, entryCount) {
   return null
 }
 
-
-// Pointer cursor while anything clickable is hovered. Keyed so other UI can share
-// it; swap for draw.js's setHover(key, on) once that lands.
-const hovering = new Set()
-function setHover(key, on) {
-  if (on) hovering.add(key)
-  else hovering.delete(key)
-  const body = globalThis.document?.body
-  if (body) body.style.cursor = hovering.size ? "pointer" : ""
-}
 
 function setOpen(entity, open) {
   entity.open = open
