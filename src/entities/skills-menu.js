@@ -289,8 +289,8 @@ function renderSkillsTab(ctx, entity, life, knownIds) {
   unlocks.slice(0, max).forEach(({ card, minSkill, unlocked }, i) => {
     const col = UNLOCK_COLS[Math.floor(i / UNLOCK_ROWS)]
     const row = UNLOCK_ROW0 + (i % UNLOCK_ROWS)
-    const known = knownIds.has(card.id) // unknown cards keep their mystery
-    const name = known ? card.name : `??? (${card.place})`
+    const known = knownIds.has(card.id) // names show so skills are clear; effects stay a mystery (magenta = not tried yet)
+    const name = known ? card.name : `${card.name} ?`
     if (unlocked) {
       put(ctx, col, row, "✓", NEON.green)
       put(ctx, col + 3, row, fit(name, UNLOCK_W - 12), known ? NEON.ink : NEON.magenta)
