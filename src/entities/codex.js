@@ -1,6 +1,6 @@
 // Memory codex: a full-screen ASCII list of every card, event and ending, on the title screen.
-// Open with C or the [ MEMORIES ] button; ←/→ or the < > boxes turn pages; Esc or
-// a click elsewhere closes. Game-flow routes title clicks here while it is open,
+// Open with C or the [ MEMORIES ] button; ←/→ or the < > boxes turn pages; clicking
+// an entry shows its details; Esc, [ X ] or a click on empty space closes. Game-flow routes title clicks here while it is open,
 // so the click that closes the codex never also starts a life.
 //
 // Everything is drawn on a monospace character grid (CELL_W × CELL_H), so the
@@ -10,10 +10,8 @@ import { EVENTS } from "@/data/events.js"
 import { codexPages, codexTotals, turnPage } from "@/logic/codex.js"
 import { HEIGHT, PLACE_COLORS, WIDTH } from "@/layout.js"
 
-// Matches the film-redesign ASCII UI (MONO / NEON in draw.js once that lands).
-const MONO = '"Cascadia Mono", Consolas, "Courier New", monospace'
-const NEON = { cyan: "#5ce1e6", amber: "#ffd86b", magenta: "#c86bff", ink: "#f4ecff", dim: "#a99fc4" }
-const STAT_LABEL = { health: "HP", happiness: "JOY", money: "$", skill: "SKL" }
+import { asciiBar, MONO, NEON, STAT_STYLE } from "./draw.js"
+
 const CELL_W = 9
 const CELL_H = 18
 const GRID_COLS = 100
@@ -33,6 +31,9 @@ const cellRect = (col, row, cols, rows) => [X0 + col * CELL_W, Y0 + row * CELL_H
 
 // Screen-space (y-down) rectangles: [x, y, w, h].
 export const CODEX_BUTTON = cellRect(BUTTON_COL, BUTTON_ROW, BUTTON_LABEL.length, 1)
+const CLOSE_LABEL = "[ X ]"
+const CLOSE_COL = GRID_COLS - CLOSE_LABEL.length - 3
+const CLOSE = cellRect(CLOSE_COL, 0, CLOSE_LABEL.length, 1)
 const PREV = cellRect(1, 15, 3, 3)
 const NEXT = cellRect(GRID_COLS - 4, 15, 3, 3)
 
@@ -42,6 +43,51 @@ const FAINT = "#3b3550"
 
 const pagesFor = (save) => codexPages(save, { cards: CARDS, events: EVENTS, bands: AGE_BANDS })
 
+// Where entry i of a page sits on the grid: its first text row and column.
+function entrySlot(i) {
+  const col = ENTRY_COLS[Math.floor(i / ENTRY_ROWS)]
+  return col === undefined ? null : { col, row: ENTRY_ROW0 + 1 + (i % ENTRY_ROWS) * 3 }
+}
+
+// The entry's hover area: its two rows plus the gap above, so the areas tile.
+function entryRect({ col, row }) {
+  return cellRect(col - 1, row - 1, ENTRY_W + 2, 3)
+}
+
+// What the pointer is over: "button" | "close" | "prev" | "next" | entry index | null.
+export function hoverTarget(open, position, entryCount) {
+  if (!open) return hits(CODEX_BUTTON, position) ? "button" : null
+  if (hits(CLOSE, position)) return "close"
+  if (hits(PREV, position)) return "prev"
+  if (hits(NEXT, position)) return "next"
+  for (let i = 0; i < entryCount; i++) {
+    const slot = entrySlot(i)
+    if (slot && hits(entryRect(slot), position)) return i
+  }
+  return null
+}
+
+
+// Pointer cursor while anything clickable is hovered. Keyed so other UI can share
+// it; swap for draw.js's setHover(key, on) once that lands.
+const hovering = new Set()
+function setHover(key, on) {
+  if (on) hovering.add(key)
+  else hovering.delete(key)
+  const body = globalThis.document?.body
+  if (body) body.style.cursor = hovering.size ? "pointer" : ""
+}
+
+function setOpen(entity, open) {
+  entity.open = open
+  entity.selected = null
+}
+
+function turnTo(entity, page) {
+  entity.page = page
+  entity.selected = null
+}
+
 // World position (y-up) → is it inside a screen rect?
 export function hits([x, y, w, h], [px, , pz]) {
   const sy = HEIGHT - pz
@@ -50,20 +96,23 @@ export function hits([x, y, w, h], [px, , pz]) {
 
 export const Codex = {
   codexOpen(entity) {
-    entity.open = true
+    setOpen(entity, true)
     entity.time = 0
   },
 
   codexClose(entity) {
-    entity.open = false
+    setOpen(entity, false)
   },
 
   // Sent by game-flow for title-screen clicks while the codex is open.
   codexClick(entity, position, api) {
     const count = pagesFor(api.getEntity("game").save).length
-    if (hits(PREV, position)) entity.page = turnPage(entity.page, -1, count)
-    else if (hits(NEXT, position)) entity.page = turnPage(entity.page, 1, count)
-    else entity.open = false
+    const page = pagesFor(api.getEntity("game").save)[entity.page]
+    const target = hoverTarget(true, position, page?.entries.length ?? 0)
+    if (target === "prev") turnTo(entity, turnPage(entity.page, -1, count))
+    else if (target === "next") turnTo(entity, turnPage(entity.page, 1, count))
+    else if (typeof target === "number") entity.selected = target // shows its details; taps have no hover
+    else setOpen(entity, false) // [ X ] or empty space
   },
 
   keyboardKeyDown(entity, code, api) {
@@ -74,18 +123,28 @@ export const Codex = {
       return
     }
     const count = pagesFor(game.save).length
-    if (code === "Escape" || code === "KeyC") entity.open = false
-    if (code === "ArrowLeft") entity.page = turnPage(entity.page, -1, count)
-    if (code === "ArrowRight") entity.page = turnPage(entity.page, 1, count)
+    if (code === "Escape" || code === "KeyC") setOpen(entity, false)
+    if (code === "ArrowLeft") turnTo(entity, turnPage(entity.page, -1, count))
+    if (code === "ArrowRight") turnTo(entity, turnPage(entity.page, 1, count))
   },
 
   mouseMove(entity, position) {
-    entity.hoverButton = hits(CODEX_BUTTON, position)
+    entity.pointer = position
   },
 
+  // Hover is recomputed every frame from the last pointer position, so it is also
+  // right straight after the codex opens, closes or turns a page under a still mouse.
   update(entity, dt, api) {
     entity.time += dt
-    if (entity.open && api.getEntity("game").state !== "title") entity.open = false
+    const game = api.getEntity("game")
+    if (game.state !== "title") entity.open = false
+    const page = entity.open ? pagesFor(game.save)[entity.page] : null
+    const hover = game.state === "title" && entity.pointer
+      ? hoverTarget(entity.open, entity.pointer, page?.entries.length ?? 0)
+      : null
+    if (hover === entity.hover) return
+    entity.hover = hover
+    setHover("codex", hover !== null) // every target is clickable
   },
 
   render(entity, ctx, api) {
@@ -145,7 +204,7 @@ function glow(ctx, col, row, value, color) {
 function effectsText(effects = {}) {
   return Object.entries(effects)
     .filter(([, n]) => n)
-    .map(([stat, n]) => `${n > 0 ? "+" : ""}${n}${STAT_LABEL[stat]}`)
+    .map(([stat, n]) => `${n > 0 ? "+" : ""}${n}${STAT_STYLE[stat].icon}`)
     .join(" ")
 }
 
@@ -160,10 +219,13 @@ function centered(ctx, row, value, color) {
 // --- screens ----------------------------------------------------------------
 function renderButton(ctx, entity) {
   begin(ctx)
-  const blink = entity.hoverButton || Math.sin(entity.time * 3) > -0.6
-  if (entity.hoverButton) glow(ctx, BUTTON_COL, BUTTON_ROW, BUTTON_LABEL, NEON.ink)
-  else put(ctx, BUTTON_COL, BUTTON_ROW, BUTTON_LABEL, NEON.magenta)
-  if (entity.hoverButton && blink) put(ctx, BUTTON_COL - 2, BUTTON_ROW, ">", NEON.cyan)
+  const hovered = entity.hover === "button"
+  if (hovered) {
+    glow(ctx, BUTTON_COL, BUTTON_ROW, BUTTON_LABEL, NEON.ink)
+    if (Math.sin(entity.time * 8) > -0.3) put(ctx, BUTTON_COL - 2, BUTTON_ROW, ">", NEON.cyan)
+  } else {
+    put(ctx, BUTTON_COL, BUTTON_ROW, BUTTON_LABEL, NEON.magenta)
+  }
   ctx.restore()
 }
 
@@ -182,30 +244,63 @@ function renderCodex(ctx, entity, pages) {
   ctx.fillStyle = "rgba(4,4,10,1)" // gap in the top edge for the title
   ctx.fillRect(X0 + 3 * CELL_W, Y0, title.length * CELL_W, CELL_H)
   glow(ctx, 3, 0, title, NEON.magenta)
+  ctx.fillStyle = "rgba(4,4,10,1)" // and for the close button
+  ctx.fillRect(CLOSE[0], CLOSE[1], CLOSE[2], CLOSE[3])
+  if (entity.hover === "close") glow(ctx, CLOSE_COL, 0, CLOSE_LABEL, NEON.red)
+  else put(ctx, CLOSE_COL, 0, CLOSE_LABEL, NEON.dim)
   const bar = asciiBar(totals.known, totals.total, 30)
   centered(ctx, 2, `${bar}  ${totals.known}/${totals.total} remembered`, NEON.dim)
   rule(ctx, 3, FRAME)
   centered(ctx, 4, `${page.title.toUpperCase()}  ·  ${page.known}/${page.entries.length}  ·  page ${index + 1}/${pages.length}`, NEON.ink)
 
   page.entries.forEach((entry, i) => {
-    const col = ENTRY_COLS[Math.floor(i / ENTRY_ROWS)]
-    if (col === undefined) return
-    renderEntry(ctx, entry, col, ENTRY_ROW0 + 1 + (i % ENTRY_ROWS) * 3)
+    const slot = entrySlot(i)
+    if (!slot) return
+    if (entity.hover === i || entity.selected === i) {
+      ctx.fillStyle = "rgba(92,225,230,0.07)"
+      ctx.fillRect(X0 + slot.col * CELL_W, Y0 + slot.row * CELL_H, ENTRY_W * CELL_W, 2 * CELL_H)
+      glowBox(ctx, slot.col - 1, slot.row - 1, ENTRY_W + 2, 4, entry.known ? NEON.cyan : NEON.magenta)
+    }
+    renderEntry(ctx, entry, slot.col, slot.row)
   })
 
-  box(ctx, ...gridOf(PREV), FRAME)
-  put(ctx, 2, 16, "<", NEON.ink)
-  box(ctx, ...gridOf(NEXT), FRAME)
-  put(ctx, GRID_COLS - 3, 16, ">", NEON.ink)
+  renderArrow(ctx, PREV, "<", entity.hover === "prev")
+  renderArrow(ctx, NEXT, ">", entity.hover === "next")
 
   rule(ctx, GRID_ROWS - 3, FRAME)
-  centered(ctx, GRID_ROWS - 2, "[ ←/→ ] turn page    [ ESC ] or click to close", NEON.dim)
+  const focus = typeof entity.hover === "number" ? entity.hover : entity.selected
+  const detail = focus === null ? null : page.entries[focus]
+  if (detail) centered(ctx, GRID_ROWS - 2, fit(entryDetail(detail), GRID_COLS - 4), detail.known ? NEON.ink : NEON.magenta)
+  else centered(ctx, GRID_ROWS - 2, "[ ←/→ ] turn page    [ ESC ] or [ X ] to close", NEON.dim)
   ctx.restore()
 }
 
-function asciiBar(value, max, cells) {
-  const full = max ? Math.round((value / max) * cells) : 0
-  return `[${"#".repeat(full)}${".".repeat(cells - full)}]`
+function glowBox(ctx, col, row, cols, rows, color) {
+  ctx.save()
+  ctx.shadowColor = color
+  ctx.shadowBlur = 10
+  box(ctx, col, row, cols, rows, color)
+  ctx.restore()
+}
+
+function renderArrow(ctx, rect, glyph, hovered) {
+  const [col, row] = gridOf(rect)
+  if (hovered) {
+    ctx.fillStyle = "rgba(92,225,230,0.15)"
+    ctx.fillRect(rect[0], rect[1], rect[2], rect[3])
+    glowBox(ctx, col, row, 3, 3, NEON.ink)
+    glow(ctx, col + 1, row + 1, glyph, NEON.cyan)
+  } else {
+    box(ctx, col, row, 3, 3, FRAME)
+    put(ctx, col + 1, row + 1, glyph, NEON.ink)
+  }
+}
+
+// Footer line for a hovered entry: the full text the grid had to truncate.
+function entryDetail(entry) {
+  if (!entry.known) return `??? - ${entry.kind === "card" ? `something at the ${entry.place}` : `an ${entry.kind}`}. Live it to remember.`
+  const effects = effectsText(entry.effects)
+  return `${entry.name}: ${entry.text}${effects ? `  ${effects}` : ""}`
 }
 
 function gridOf([x, y, w, h]) {
@@ -240,7 +335,9 @@ export function createCodex() {
     open: false,
     page: 0,
     time: 0,
-    hoverButton: false,
+    pointer: null,
+    hover: null,
+    selected: null,
     layer: 11,
   }
 }

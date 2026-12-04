@@ -1,8 +1,8 @@
 import { createGame } from "@inglorious/engine/test.js"
-import { beforeEach, describe, test } from "vitest"
+import { beforeEach, describe, expect, test } from "vitest"
 
 import { createConfig } from "@/game.js"
-import { CODEX_BUTTON } from "@/entities/codex.js"
+import { CODEX_BUTTON, hoverTarget } from "@/entities/codex.js"
 import { HEIGHT } from "@/layout.js"
 
 const CLICK = [480, 0, 300]
@@ -45,11 +45,11 @@ describe("memory codex", () => {
     game.check(game.entity("game").state === "title", "still on the title")
   })
 
-  test("C opens it; a click closes it without starting a life", () => {
+  test("C opens it; clicking empty space closes it without starting a life", () => {
     game.notify("keyboardKeyDown", "KeyC").step()
     game.check(game.entity("codex").open, "C opens the codex")
 
-    game.notify("mouseClick", CLICK).step()
+    game.notify("mouseClick", [480, 0, HEIGHT - 40]).step() // header, between the title and the progress bar
     game.check(!game.entity("codex").open, "click closes it")
     game.check(game.entity("game").state === "title", "and no life began")
 
@@ -70,6 +70,52 @@ describe("memory codex", () => {
     game.notify("keyboardKeyDown", "KeyC").step()
     game.notify("keyboardKeyDown", "Digit1").step()
     game.check(game.entity("game").save === before, "save untouched")
+  })
+})
+
+describe("codex hover", () => {
+  // screen (x, y-down) → world (x, 0, z-up)
+  const at = (x, y) => [x, 0, HEIGHT - y]
+
+  test("hovering the button lights it and shows the pointer", () => {
+    const game = createGame(createConfig(memoryStorage()))
+    game.notify("mouseMove", BUTTON).step()
+    game.check(game.entity("codex").hover === "button", "button is hovered")
+    game.check(document.body.style.cursor === "pointer", "pointer cursor")
+
+    game.notify("mouseMove", CLICK).step()
+    game.check(game.entity("codex").hover === null && document.body.style.cursor === "", "cleared off the button")
+  })
+
+  test("arrows and entries are hover targets inside the open codex", () => {
+    expect(hoverTarget(true, at(50, 305), 16)).toBe("prev")
+    expect(hoverTarget(true, at(905, 305), 16)).toBe("next")
+    expect(hoverTarget(true, at(890, 20), 16)).toBe("close")
+    // the first entry of the left column sits just under the page header
+    expect(hoverTarget(true, at(200, 135), 16)).toBe(0)
+    expect(hoverTarget(true, at(200, 135), 0)).toBe(null)
+    expect(hoverTarget(false, at(200, 135), 16)).toBe(null)
+  })
+
+  test("clicking an entry selects it; [ X ] closes; hover follows a still mouse", () => {
+    const game = createGame(createConfig(memoryStorage()))
+    game.notify("mouseMove", BUTTON).step()
+    game.notify("mouseClick", BUTTON).step().step()
+    game.check(game.entity("codex").open && game.entity("codex").hover !== "button", "opened with no stale button hover")
+
+    game.notify("mouseMove", [200, 0, HEIGHT - 135]).step()
+    game.check(game.entity("codex").hover === 0, "first entry hovered")
+    game.check(document.body.style.cursor === "pointer", "pointer over an entry")
+
+    game.notify("mouseClick", [200, 0, HEIGHT - 135]).step()
+    game.check(game.entity("codex").open, "still open after clicking an entry")
+    game.check(game.entity("codex").selected === 0, "and that entry is selected")
+
+    game.notify("keyboardKeyDown", "ArrowRight").step()
+    game.check(game.entity("codex").selected === null, "turning the page clears the selection")
+
+    game.notify("mouseClick", [890, 0, HEIGHT - 20]).step()
+    game.check(!game.entity("codex").open, "[ X ] closes it")
   })
 })
 
