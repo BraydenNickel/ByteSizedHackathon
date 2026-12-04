@@ -3,10 +3,13 @@ import { fsm } from "@inglorious/store/fsm"
 
 import { ACHIEVEMENTS } from "@/data/achievements.js"
 import { AMBITIONS, TUNING } from "@/data/tuning.js"
+import { DEV_LOG_CONFIG } from "@/data/dev-logging.js"
 import { CARDS, CARDS_BY_ID } from "@/data/cards.js"
 import { EVENTS, EVENTS_BY_ID } from "@/data/events.js"
-import { applyAmbitions, applyEffects, awardAchievements, createLife, drawHand, endTurn, endingForLife, lifeScore, pickCard, PICKS_PER_TURN } from "@/logic/life.js"
+import { applyAmbitions, applyEffects, awardAchievements, createLife, drawHand, endTurn, endingForLife, getChoiceFilterReasons, lifeScore, pickCard, PICKS_PER_TURN } from "@/logic/life.js"
 import { calculateLegacyReport, isKnown, journalProgress, recordEnding, remember, spendLegacy, writeSave } from "@/logic/memory.js"
+import { createSeededRandom } from "@/logic/rng.js"
+import { beginTrace, endTrace, log, setLogContext } from "@/logic/logger.js"
 
 import { formatEffects } from "./draw.js"
 
@@ -46,12 +49,22 @@ export const Game = [
         if (entity.turnTimer > 0) return
         const before = entity.life
         const life = pickCard(before, cardId, CARDS_BY_ID, entity.save)
-        if (life === before) return
+        if (life === before) {
+          const card = CARDS_BY_ID[cardId]
+          if (card) {
+            const reasons = getChoiceFilterReasons(card, entity.life, entity.save, false)
+            log("debug", "draw", "Choice blocked at pick time", { choiceId: cardId, reasons: reasons.length ? reasons : ["hand state or turn limit"] })
+            for (const reason of reasons.filter((item) => item.type === "flag")) log("debug", "flags", "Choice blocked by flag check", { choiceId: cardId, flag: reason.flag })
+          }
+          return
+        }
         entity.life = life
         const card = CARDS_BY_ID[cardId]
+        const wasKnown = isKnown(entity.save, cardId)
         api.notify("cardChosen", { cardId, slot: before.hand.indexOf(cardId), place: card.place })
         learn(entity, cardId, card.name, api)
         entity.life = { ...entity.life, discoveries: [...new Set([...entity.life.discoveries, cardId])] }
+        if (!wasKnown) log("info", "hiddenEffects", "Choice went from hidden to revealed", { choiceId: cardId, name: card.name })
         api.notify("statsChanged", diff(before, life))
         api.notify("personGo", card.place)
         if (life.picked.length >= PICKS_PER_TURN) entity.turnTimer = TURN_PAUSE
@@ -72,42 +85,61 @@ export const Game = [
       update(entity, dt) { entity.deadTime += dt },
       mouseClick(entity, _, api) {
         if (entity.deadTime < DEAD_CLICK_DELAY) return
+        log("info", "sceneFlow", "Death scene ended", { from: "dead", to: "reborn", lifeNumber: entity.life?.lifeNumber, elapsedMs: entity.deadSceneStartedAt == null ? null : now() - entity.deadSceneStartedAt, montage: "none; no montage assets are configured" })
         entity.state = "reborn"
         entity.rebornTimer = REBORN_SECONDS
+        entity.rebornSceneStartedAt = now()
         api.notify("reincarnate")
       },
     },
     reborn: {
       update(entity, dt, api) {
         entity.rebornTimer -= dt
-        if (entity.rebornTimer <= 0) beginLife(entity, api)
+        if (entity.rebornTimer <= 0) {
+          log("info", "sceneFlow", "Rebirth scene ended", { from: "reborn", to: "life", elapsedMs: entity.rebornSceneStartedAt == null ? null : now() - entity.rebornSceneStartedAt, montage: "none; no montage assets are configured" })
+          beginLife(entity, api)
+        }
       },
     },
   }),
 ]
 
 function beginLife(entity, api) {
+  const previousState = entity.state
   entity.save = { ...entity.save, lives: entity.save.lives + 1 }
-  let life = createLife(entity.save.lives, Math.random, entity.save)
+  const seed = DEV_LOG_CONFIG.seedOverride ?? randomSeed()
+  entity.rng = createSeededRandom(seed)
+  entity.seed = entity.rng.seed
+  setLogContext({ lifeNumber: entity.save.lives, age: TUNING.start.age })
+  entity.traceEnabled = DEV_LOG_CONFIG.traceLifeNumber === entity.save.lives
+  if (entity.traceEnabled) beginTrace(entity.save.lives)
+  log("info", "logger", "Life RNG seed selected", { seed: entity.seed, overridden: DEV_LOG_CONFIG.seedOverride != null })
+  let life = createLife(entity.save.lives, entity.rng, entity.save)
+  life.seed = entity.seed
   for (const item of TUNING.legacy.shop.filter((shopItem) => entity.save.purchases.includes(shopItem.id) && shopItem.effects)) {
-    life = applyEffects(life, item.effects)
+    const before = life
+    life = applyEffects(life, item.effects, `legacy-perk:${item.id}`)
+    log("info", "legacy", "Legacy perk applied", { itemId: item.id, effects: item.effects, before: statsOf(before), after: statsOf(life) })
   }
-  life.ambitions = sample(Math.random, AMBITIONS, 3)
-  life.hand = drawHand(Math.random, CARDS, undefined, life, entity.save)
+  life.ambitions = sample(entity.rng, AMBITIONS, 3)
+  life.hand = drawHand(entity.rng, CARDS, undefined, life, entity.save)
+  log("info", "ambitions", "Ambitions offered", { offered: life.ambitions.map(({ id, name }) => ({ id, name })), chosen: null, resolution: "the current game tracks all three; no single-choice control exists" })
   entity.life = life
   entity.learnedThisLife = 0
   entity.turnTimer = 0
   entity.report = null
+  entity.lifeSceneStartedAt = now()
   entity.state = "life"
   writeSave(storage(), entity.save)
   api.notify("toast", { text: `Background: ${life.backgroundName}`, color: "#c86bff" })
   api.notify("toast", { text: `Ambitions: ${life.ambitions.map((item) => item.name).join(" · ")}`, color: "#ffd86b" })
+  log("info", "sceneFlow", "Life scene started", { from: previousState, to: "life", lifeNumber: life.lifeNumber, montage: "none; no montage assets are configured", seed: life.seed })
   api.notify("lifeStart")
 }
 
 function finishTurn(entity, api) {
   const before = entity.life
-  let { life, eventId } = endTurn(before, Math.random, EVENTS)
+  let { life, eventId } = endTurn(before, entity.rng, EVENTS)
   if (eventId) {
     const event = EVENTS_BY_ID[eventId]
     const known = isKnown(entity.save, eventId)
@@ -123,17 +155,23 @@ function finishTurn(entity, api) {
     api.notify("achievement", a.id)
   })
   const completedNow = life.completedAmbitions.filter((id) => !before.completedAmbitions.includes(id))
+  for (const ambition of life.ambitions) {
+    log("debug", "ambitions", "Ambition progress", { id: ambition.id, complete: life.completedAmbitions.includes(ambition.id), age: life.age, health: life.health, money: life.money, happiness: life.happiness, skill: life.skill, discoveries: life.discoveries.length })
+  }
   completedNow.forEach((id) => {
     const ambition = life.ambitions.find((item) => item.id === id)
     api.notify("toast", { text: `Ambition complete: ${ambition.name}  +${TUNING.legacy.endingPoints} legacy`, color: "#ffd86b" })
+    log("info", "ambitions", "Ambition completed", { id, name: ambition.name, legacyBonus: TUNING.legacy.endingPoints })
     api.notify("achievement", id)
   })
+  const timelineEntry = life.timeline.at(-1)
+  if (timelineEntry) log("info", "death", "Year timeline", timelineEntry)
   api.notify("statsChanged", diff(before, life))
   if (!life.alive) {
     finishLife(entity, life, api)
     return
   }
-  entity.life = { ...life, hand: drawHand(Math.random, CARDS, undefined, life, entity.save) }
+  entity.life = { ...life, hand: drawHand(entity.rng, CARDS, undefined, life, entity.save) }
   api.notify("turnEnded", { age: entity.life.age })
 }
 
@@ -143,6 +181,7 @@ function finishLife(entity, life, api) {
   entity.save = ending.save
   const cardsAndEvents = CARDS.length + EVENTS.length
   const completion = journalProgress(entity.save, cardsAndEvents, 5)
+  log("info", "journal", "Journal completion updated", { completionPercent: completion, discoveries: entity.save.discoveries.length, endings: entity.save.endings.length })
   const report = calculateLegacyReport(life, {
     newDiscoveries: entity.learnedThisLife,
     newEnding: ending.isNew,
@@ -162,10 +201,18 @@ function finishLife(entity, life, api) {
     legacyPoints: entity.save.legacyPoints + report.total,
     reports: [...entity.save.reports, { age: life.age, ending: life.ending, points: report.total }].slice(-100),
   }
+  log("info", "legacy", "Legacy points awarded", { breakdown: report, previousTotal: entity.save.legacyPoints - report.total, newTotal: entity.save.legacyPoints })
+  log("info", "death", "End-of-life trace", { seed: life.seed, finalStats: statsOf(life), ending: life.ending, timeline: life.timeline })
+  log("info", "sceneFlow", "Life scene ended", { from: "life", to: "dead", elapsedMs: entity.lifeSceneStartedAt == null ? null : now() - entity.lifeSceneStartedAt, montage: "none; no montage assets are configured", fallback: "existing death overlay" })
+  log("info", "summary", "Life summary", { lifeNumber: life.lifeNumber, age: life.age, ending: life.ending, stats: statsOf(life), seed: life.seed, legacyPoints: report.total })
   writeSave(storage(), entity.save)
   entity.deadTime = 0
+  entity.deadSceneStartedAt = now()
   entity.state = "dead"
   api.notify("personDie")
+  const trace = entity.traceEnabled ? endTrace() : []
+  entity.traceEnabled = false
+  if (trace.length) log("debug", "logger", "Captured life trace is available from the logger buffer", { lifeNumber: life.lifeNumber, capturedEntries: trace.length })
 }
 
 function learn(entity, id, name, api) {
@@ -173,6 +220,8 @@ function learn(entity, id, name, api) {
   if (!isNew) return
   entity.save = save
   entity.learnedThisLife += 1
+  const completion = journalProgress(save, CARDS.length + EVENTS.length, 5)
+  log("info", "journal", "New discovery recorded", { id, name, completionPercent: completion })
   writeSave(storage(), save)
   api.notify("toast", { text: `✦ New memory: ${name}`, color: "#c86bff" })
   api.notify("memoryLearned", { id, name })
@@ -194,4 +243,15 @@ function diff(before, after) {
     if (delta) out[stat] = delta
   }
   return out
+}
+
+function statsOf(life) {
+  return { health: life.health, money: life.money, happiness: life.happiness, skill: life.skill }
+}
+
+function now() { return typeof performance !== "undefined" ? performance.now() : Date.now() }
+
+function randomSeed() {
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) return crypto.getRandomValues(new Uint32Array(1))[0]
+  return Math.floor(Math.random() * 0x100000000)
 }
