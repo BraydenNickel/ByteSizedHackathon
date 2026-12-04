@@ -3,11 +3,12 @@
 import { ACHIEVEMENTS } from "@/data/achievements.js"
 import { CARDS } from "@/data/cards.js"
 import { EVENTS } from "@/data/events.js"
+import { journalProgress } from "@/logic/memory.js"
 import { COLORS, HEIGHT, WIDTH } from "@/layout.js"
 
 import { roundRect, text } from "./draw.js"
 
-const TOTAL_MEMORIES = CARDS.length + EVENTS.length
+const TOTAL_MEMORIES = CARDS.length + EVENTS.length + 4
 const DELTA_SECONDS = 1.6
 const TOAST_SECONDS = 3
 const MAX_TOASTS = 4
@@ -51,7 +52,8 @@ export const Hud = {
       }
     })
 
-    text(ctx, `✦ ${save.known.length}/${TOTAL_MEMORIES}`, WIDTH - 16, 12, { size: 18, weight: "bold", color: COLORS.memory, align: "right" })
+    const progress = journalProgress(save, CARDS.length + EVENTS.length, 4)
+    text(ctx, `✦ ${save.known.length}/${TOTAL_MEMORIES} · ${progress}%`, WIDTH - 16, 12, { size: 18, weight: "bold", color: COLORS.memory, align: "right" })
   },
 }
 
@@ -105,7 +107,8 @@ function renderTitle(ctx, game, time) {
   text(ctx, "You won't know what a choice does... until you've lived it.", cx, top + 316, { size: 18, align: "center", color: COLORS.dim })
   const { lives, known, bestScore } = game.save
   if (lives > 0) {
-    text(ctx, `Lives lived: ${lives}   ✦ Memories: ${known.length}/${TOTAL_MEMORIES}   Best: ${bestScore}`, cx, top + 380, { size: 18, align: "center", color: COLORS.money })
+    const progress = journalProgress(game.save, CARDS.length + EVENTS.length, 4)
+    text(ctx, `Lives ${lives} · Journal ${progress}% · Legacy ${game.save.legacyPoints} · 1 Health  2 Skill  3 Nest Egg  4 Hope  5 Travel  6 Business · Best ${bestScore}`, cx, top + 380, { size: 14, align: "center", color: COLORS.money })
   }
   ctx.save()
   ctx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 3)
@@ -118,15 +121,24 @@ function renderDeath(ctx, game) {
   const cx = WIDTH / 2
   const top = -HEIGHT
   const { life } = game
-  const cause = life.health <= 0 ? "Your body gave out." : "You passed peacefully of old age."
+  const cause = {
+    "health-crisis": "Your body gave out.",
+    "old-age": "You passed peacefully of old age.",
+    millionaire: "You built a fortune before your time ran out.",
+    "early-death": "Your life ended unexpectedly.",
+  }[life.ending] ?? "Your life came to a close."
   const names = life.achievements.map((id) => ACHIEVEMENTS.find((a) => a.id === id)?.name).filter(Boolean)
 
   text(ctx, `Life #${life.lifeNumber} ended at age ${life.age}`, cx, top + 90, { size: 40, weight: "bold", align: "center", color: COLORS.ink })
   text(ctx, cause, cx, top + 148, { size: 20, align: "center", color: COLORS.dim })
-  text(ctx, `Life Score: ${game.score}${game.newBest ? "  — NEW BEST!" : ""}`, cx, top + 200, { size: 32, weight: "bold", align: "center", color: COLORS.money })
+  text(ctx, `Life Score: ${game.score}${game.newBest ? "  — NEW BEST!" : ""}   ·   Legacy +${game.report?.total ?? 0}`, cx, top + 200, { size: 27, weight: "bold", align: "center", color: COLORS.money })
   text(ctx, `$ ${life.money}   ☺ ${life.happiness}   ★ ${life.skill}`, cx, top + 252, { size: 20, align: "center", color: COLORS.ink })
+  const report = game.report ?? {}
+  const ambitions = life.completedAmbitions.map((id) => life.ambitions.find((item) => item.id === id)?.name).filter(Boolean)
   text(ctx, names.length ? `🏆 ${names.join(" · ")}` : "No achievements this time.", cx, top + 292, { size: 17, align: "center", color: COLORS.money })
-  text(ctx, `✦ You will remember ${game.learnedThisLife} new things.`, cx, top + 350, { size: 22, weight: "bold", align: "center", color: COLORS.memory })
+  text(ctx, `Legacy: age ${report.agePoints ?? 0} · stats ${report.statPoints ?? 0} · discoveries ${report.discoveryPoints ?? 0} · goals ${report.ambitionPoints ?? 0}`, cx, top + 322, { size: 15, align: "center", color: COLORS.dim })
+  const journal = journalProgress(game.save, CARDS.length + EVENTS.length, 4)
+  text(ctx, `✦ ${game.learnedThisLife} new discoveries · Journal ${journal}%${ambitions.length ? ` · Goals: ${ambitions.join(", ")}` : ""}`, cx, top + 350, { size: 18, weight: "bold", align: "center", color: COLORS.memory })
   if (game.deadTime >= 1) {
     text(ctx, "Click to reincarnate", cx, top + 430, { size: 28, weight: "bold", align: "center", color: COLORS.ink })
   }
