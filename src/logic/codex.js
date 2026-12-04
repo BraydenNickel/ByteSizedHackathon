@@ -3,8 +3,9 @@
 
 export const ENDINGS = [
   { id: "old-age", name: "A Long Life", text: "You passed peacefully of old age." },
-  { id: "millionaire", name: "Made a Fortune", text: "You built a fortune before your time ran out." },
-  { id: "well-connected", name: "Well Connected", text: "Surrounded by people who knew you." },
+  { id: "millionaire", name: "Made a Fortune", text: "You made your first million.", win: true },
+  { id: "well-connected", name: "Well Connected", text: "Your people would cross town for you.", win: true },
+  { id: "centenarian", name: "Centenarian", text: "You lived to see 100.", win: true },
   { id: "health-crisis", name: "Body Gave Out", text: "Your body gave out." },
   { id: "early-death", name: "Cut Short", text: "Your life ended unexpectedly." },
 ]

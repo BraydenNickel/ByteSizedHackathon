@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "balance": "bun scripts/balance.js",
+    "balance:log": "bun scripts/balance-log.js",
     "balance:targets": "bun scripts/balance-targets.js"
   },
   "dependencies": {

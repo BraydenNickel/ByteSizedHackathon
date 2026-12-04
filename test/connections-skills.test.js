@@ -5,8 +5,9 @@ import { createConfig } from "@/game.js"
 import { CONTACTS, SOCIAL_CARDS } from "@/data/connections.js"
 import { CARD_SKILLS, DEFAULT_SKILL } from "@/data/skills.js"
 import { TUNING } from "@/data/tuning.js"
-import { connectionChance, connectionOdds, rollConnection } from "@/logic/connections.js"
-import { applyEffects, createLife, endingForLife, pickCard } from "@/logic/life.js"
+import { CARDS_BY_ID } from "@/data/cards.js"
+import { charismaFactor, connectionChance, connectionOdds, rollConnection, scaleConnectionGain, scaleConnectionGains } from "@/logic/connections.js"
+import { applyEffects, createLife, endingForLife, endTurn, pickCard, winFor } from "@/logic/life.js"
 import { endingScene } from "@/logic/scenes.js"
 import { adjustSkills, skillFor, skillUnlocks } from "@/logic/skills.js"
 
@@ -14,7 +15,7 @@ const C = TUNING.connections
 const always = () => 0
 const never = () => 0.999
 const sum = (skills) => Object.values(skills).reduce((total, n) => total + n, 0)
-const baseLife = (over = {}) => ({ ...createLife(1, never), happiness: 50, connections: [], ...over })
+const baseLife = (over = {}) => ({ ...createLife(1, never), happiness: 50, connections: 0, contacts: [], ...over })
 
 describe("connectionChance", () => {
   test("is the base chance at 50 charisma and scales per point", () => {
@@ -38,7 +39,7 @@ describe("connectionOdds", () => {
   test("social cards use charisma until every contact is met", () => {
     expect(connectionOdds(baseLife({ happiness: 80 }), "party")).toEqual({ chance: connectionChance(80), possible: true })
     const met = SOCIAL_CARDS.party.map((id) => ({ id, age: 20 }))
-    expect(connectionOdds(baseLife({ connections: met }), "party")).toEqual({ chance: 0, possible: false })
+    expect(connectionOdds(baseLife({ contacts: met }), "party")).toEqual({ chance: 0, possible: false })
   })
 })
 
@@ -49,8 +50,9 @@ describe("rollConnection", () => {
     const result = rollConnection(life, "party", always)
     expect(JSON.stringify(life)).toBe(frozen)
     expect(result.contact).toEqual(CONTACTS.find((c) => c.id === SOCIAL_CARDS.party[0]))
-    expect(result.life.connections).toEqual([{ id: SOCIAL_CARDS.party[0], age: 22 }])
-    expect(life.connections).toEqual([])
+    expect(result.life.connections).toBe(life.connections)
+    expect(result.life.contacts).toEqual([{ id: SOCIAL_CARDS.party[0], age: 22 }])
+    expect(life.contacts).toEqual([])
   })
 
   test("never repeats a contact and stops once the card's list is exhausted", () => {
@@ -122,7 +124,7 @@ describe("skill sum invariant", () => {
     for (const roll of [0, 0.2, 0.5, 0.99]) {
       const life = createLife(1, () => roll)
       expect(sum(life.skills)).toBe(life.skill)
-      expect(life.connections).toEqual([])
+      expect(life.contacts).toEqual([])
     }
   })
 
@@ -145,14 +147,18 @@ describe("skill sum invariant", () => {
   })
 })
 
-describe("well-connected ending", () => {
-  const met = (n) => CONTACTS.slice(0, n).map(({ id }) => ({ id, age: 30 }))
+describe("well-connected win", () => {
+  test("50 👥 is the Well Connected win; named contacts alone end nothing", () => {
+    expect(winFor(baseLife({ connections: TUNING.wins.connections }))).toBe("well-connected")
+    expect(winFor(baseLife({ connections: TUNING.wins.connections - 1 }))).toBe(null)
+    const eight = CONTACTS.slice(0, 8).map(({ id }) => ({ id, age: 30 }))
+    expect(endingForLife(baseLife({ age: 50, contacts: eight }))).toBe("early-death")
+    expect(endingForLife(baseLife({ won: true, ending: "well-connected" }))).toBe("well-connected")
+  })
 
-  test("triggers at the connection goal, after millionaire and before health-crisis", () => {
-    expect(endingForLife(baseLife({ age: 50, connections: met(C.endingCount) }))).toBe("well-connected")
-    expect(endingForLife(baseLife({ age: 50, connections: met(C.endingCount - 1) }))).toBe("early-death")
-    expect(endingForLife(baseLife({ health: 0, connections: met(C.endingCount) }))).toBe("well-connected")
-    expect(endingForLife(baseLife({ ending: "millionaire", connections: met(C.endingCount) }))).toBe("millionaire")
+  test("reaching the goal at turn end ends the life as a win", () => {
+    const life = { ...baseLife({ connections: TUNING.wins.connections }), turnYears: 1, flags: {} }
+    expect(endTurn(life, never, []).life).toMatchObject({ alive: false, won: true, ending: "well-connected" })
   })
 
   test("closes on the party scene", () => {
@@ -173,8 +179,12 @@ describe("game flow", () => {
     entity.rng = always
     entity.life = { ...entity.life, age: 20, hand: ["party", "read-books", "meditate", "karaoke"], picked: [] }
 
+    const before = game.entity("game").life
     game.notify("cardPick", "party").step()
-    expect(game.entity("game").life.connections).toEqual([{ id: SOCIAL_CARDS.party[0], age: 21 }])
+    const after = game.entity("game").life
+    expect(after.contacts).toEqual([{ id: SOCIAL_CARDS.party[0], age: 21 }])
+    // meeting someone is flavour: 👥 moves only by the card's own (charisma-scaled) effect
+    expect(after.connections).toBe(before.connections + scaleConnectionGain(CARDS_BY_ID.party.effects.connections, before.happiness))
 
     const skillBefore = game.entity("game").life.skill
     game.notify("cardPick", "read-books").step()
@@ -182,5 +192,41 @@ describe("game flow", () => {
     expect(life.skill).toBe(skillBefore + 1)
     expect(life.skills.study).toBe(1)
     expect(sum(life.skills)).toBe(life.skill)
+  })
+})
+
+describe("charisma scales 👥 gains", () => {
+  test("charismaFactor is 0.5 + happiness / 100, clamped to 0.5–1.5", () => {
+    expect(charismaFactor(0)).toBe(0.5)
+    expect(charismaFactor(50)).toBe(1)
+    expect(charismaFactor(100)).toBe(1.5)
+    expect(charismaFactor(-20)).toBe(0.5)
+    expect(charismaFactor(150)).toBe(1.5)
+  })
+
+  test("gains round and never drop below +1; losses are not scaled", () => {
+    expect(scaleConnectionGain(2, 100)).toBe(3)
+    expect(scaleConnectionGain(2, 50)).toBe(2)
+    expect(scaleConnectionGain(1, 0)).toBe(1)
+    expect(scaleConnectionGain(3, 0)).toBe(2)
+    expect(scaleConnectionGain(-4, 100)).toBe(-4)
+    expect(scaleConnectionGain(0, 100)).toBe(0)
+    const effects = { happiness: 2 }
+    expect(scaleConnectionGains(effects, 100)).toBe(effects)
+  })
+
+  test("a picked card's 👥 gain uses charisma before the pick", () => {
+    const card = { id: "network-test", effects: { connections: 2, happiness: 10 } }
+    const byId = { [card.id]: card }
+    const pick = (happiness) => pickCard({ ...baseLife({ happiness }), hand: [card.id], picked: [], lastPicked: {} }, card.id, byId)
+    expect(pick(100).connections).toBe(3)
+    expect(pick(0).connections).toBe(1)
+    expect(pick(50).connections).toBe(2)
+  })
+
+  test("losses from a card are applied in full at any charisma", () => {
+    const card = { id: "betray-test", effects: { connections: -3 } }
+    const life = { ...baseLife({ happiness: 100, connections: 10 }), hand: [card.id], picked: [], lastPicked: {} }
+    expect(pickCard(life, card.id, { [card.id]: card }).connections).toBe(7)
   })
 })

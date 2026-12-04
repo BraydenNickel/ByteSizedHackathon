@@ -10,7 +10,7 @@ import { CARDS } from "@/data/cards.js"
 import { CONTACTS, SOCIAL_CARDS } from "@/data/connections.js"
 import { SKILLS } from "@/data/skills.js"
 import { TUNING } from "@/data/tuning.js"
-import { connectionChance, connectionOdds } from "@/logic/connections.js"
+import { charismaFactor, connectionChance, connectionOdds } from "@/logic/connections.js"
 import { skillUnlocks } from "@/logic/skills.js"
 import { HEIGHT, WIDTH } from "@/layout.js"
 
@@ -19,15 +19,15 @@ import { HUD_SKILLS_BUTTON, inRect } from "./hover.js"
 
 // --- rules adapters (missing life fields read as empty) ------------------------
 export const PINK = "#ff7eb6"
-export const connectionGoal = () => TUNING.connections?.endingCount ?? 8
+export const connectionGoal = () => TUNING.wins.connections // 👥 needed for the Well Connected win
 export const lifeSkills = (life) => life?.skills ?? {}
-export const lifeConnections = (life) => life?.connections ?? []
+export const lifeContacts = (life) => life?.contacts ?? [] // named people met (flavour)
 
 /** { chance, possible } for a card; possible is false for non-social cards. */
 export function cardConnectionOdds(life, cardId) {
   if (!life || !cardId) return { chance: 0, possible: false }
   if (!SOCIAL_CARDS[cardId]) return { chance: 0, possible: false }
-  return connectionOdds({ ...life, connections: lifeConnections(life) }, cardId)
+  return connectionOdds({ ...life, contacts: lifeContacts(life) }, cardId)
 }
 
 export function chanceFor(happiness) {
@@ -132,7 +132,7 @@ export const SkillsMenu = {
       if (inRect(HUD_SKILLS_BUTTON, position)) api.notify("skillsMenuToggle")
       return
     }
-    const target = menuTarget(entity.tab, position, lifeConnections(game.life).length)
+    const target = menuTarget(entity.tab, position, lifeContacts(game.life).length)
     if (target?.startsWith("tab:")) entity.tab = Number(target.slice(4))
     else if (target === null || target === "close") api.notify("skillsMenuClose") // queued: this click stays swallowed
   },
@@ -152,7 +152,7 @@ export const SkillsMenu = {
     entity.time += dt
     const game = api.getEntity("game")
     if (game.state !== "life") entity.open = false
-    const hover = entity.open ? menuTarget(entity.tab, entity.pointer, lifeConnections(game.life).length) : null
+    const hover = entity.open ? menuTarget(entity.tab, entity.pointer, lifeContacts(game.life).length) : null
     if (hover === entity.hover) return
     entity.hover = hover
     setHover("skills", clickable(hover))
@@ -240,7 +240,7 @@ function renderMenu(ctx, entity, game) {
     if (active || hot) glow(ctx, TAB_COLS[i], 2, label, hot ? NEON.ink : color, hot ? 14 : 8)
     else put(ctx, TAB_COLS[i], 2, label, NEON.dim)
   })
-  const count = lifeConnections(life).length
+  const count = lifeContacts(life).length
   put(ctx, GRID_COLS - 30, 2, `SKL ${life.skill}`, SKL)
   put(ctx, GRID_COLS - 20, 2, `♥ ${count}/${connectionGoal()}`, PINK)
   rule(ctx, 3, FRAME)
@@ -308,19 +308,21 @@ function renderSkillsTab(ctx, entity, life, knownIds) {
 
 function renderConnectionsTab(ctx, entity, life) {
   const goal = connectionGoal()
-  const met = lifeConnections(life)
+  const count = life.connections ?? 0
+  const met = lifeContacts(life)
   const happiness = life.happiness
-  glow(ctx, 4, 4, `♥ ${met.length}/${goal} connections`, PINK, 10)
-  put(ctx, 30, 4, asciiBar(met.length, goal, 24, { full: "♥", empty: "." }), PINK)
-  put(ctx, 4, 5, `${STAT_STYLE.happiness.icon} ${happiness}`, STAT_STYLE.happiness.color)
-  put(ctx, 12, 5, `-> ${formatChance(chanceFor(happiness))} chance to meet someone on a social (♥) card`, NEON.ink)
-  glow(ctx, 4, 6, `Well Connected ending at ${goal}`, NEON.amber, 6)
-  put(ctx, 4 + 27 + String(goal).length, 6, " -- higher Charisma, better odds", NEON.dim)
+  const factor = charismaFactor(happiness).toFixed(2).replace(/0$/, "")
+  glow(ctx, 4, 4, `👥 ${count}/${goal} connections`, PINK, 10)
+  put(ctx, 30, 4, asciiBar(count, goal, 24), PINK)
+  glow(ctx, 58, 4, `Well Connected win at ${goal}`, NEON.amber, 6)
+  put(ctx, 4, 5, `Charisma ${happiness} → ×${factor} gains`, STAT_STYLE.happiness.color)
+  put(ctx, 34, 5, "-- every 👥 gain from cards, events and friends-of-friends", NEON.dim)
+  put(ctx, 4, 6, `${formatChance(chanceFor(happiness))} chance to meet someone new on a social (♥) card -- people met:`, NEON.ink)
   put(ctx, 1, 7, "-".repeat(GRID_COLS - 2), FAINT)
 
   if (!met.length) {
     centered(ctx, 12, "No one yet.", NEON.dim)
-    centered(ctx, 14, "Cards tagged ♥ can introduce you to someone.", NEON.dim)
+    centered(ctx, 14, "Cards tagged ♥ can introduce you to someone by name.", NEON.dim)
     return null
   }
 

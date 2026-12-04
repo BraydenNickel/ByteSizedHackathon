@@ -5,20 +5,22 @@ import { seededRng, simulateLife, simulateLives } from "@/logic/simulate.js"
 describe("balance (seeded random player)", () => {
   const report = simulateLives(400, seededRng(42))
 
-  test("a typical life lasts 60–90 years", () => {
+  // Health-scaled old age and the age-100 win push lives past 90 (docs/balance.md).
+  test("a typical life lasts 60–100 years", () => {
     expect(report.age.median).toBeGreaterThanOrEqual(60)
-    expect(report.age.median).toBeLessThanOrEqual(90)
+    expect(report.age.median).toBeLessThanOrEqual(95)
     expect(report.age.inRange).toBeGreaterThan(0.8)
   })
 
-  test("a typical life scores 150–300", () => {
-    expect(report.score.median).toBeGreaterThanOrEqual(150)
-    expect(report.score.median).toBeLessThanOrEqual(300)
+  // Longer lives and the flat win bonus lift the scale from 150–300 to 200–350.
+  test("a typical life scores 200–350", () => {
+    expect(report.score.median).toBeGreaterThanOrEqual(200)
+    expect(report.score.median).toBeLessThanOrEqual(350)
     expect(report.score.inRange).toBeGreaterThan(0.5)
   })
 
   test("millionaires don't break the score scale", () => {
-    expect(report.score.p90).toBeLessThan(450)
+    expect(report.score.p90).toBeLessThan(550)
   })
 })
 

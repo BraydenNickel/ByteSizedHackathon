@@ -21,6 +21,10 @@ export function homeScene(life) {
 
 /** The closing shot behind the death screen. */
 export function endingScene(life) {
+  // A win always closes on its own scene.
+  if (life.won && life.ending === "millionaire") return { scene: "ending-mansion", title: "Millionaire" }
+  if (life.won && life.ending === "centenarian") return { scene: "ending-centenarian", title: "Centenarian" }
+  if (life.won && life.ending === "well-connected") return { scene: "ending-party", title: "Well Connected" }
   if (life.flags?.criminalRecord) return { scene: "ending-prison", title: "Fallen" }
   if (life.ending === "millionaire" || life.money >= RICH_MONEY) return { scene: "ending-mansion", title: "Millionaire" }
   if (life.age >= 100) return { scene: "ending-centenarian", title: "Centenarian" }
